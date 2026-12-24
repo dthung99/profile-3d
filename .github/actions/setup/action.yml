@@ -1,0 +1,13 @@
+# Shared by every CI job: pnpm + Node 24 (with the pnpm store cached) + install.
+name: Setup
+description: Install pnpm, Node and dependencies
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
