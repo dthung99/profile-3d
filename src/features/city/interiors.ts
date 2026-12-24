@@ -500,26 +500,31 @@ function library(room: Room, profile: Profile): Exhibit[] {
     2.2,
     [
       { text: 'Education', size: 40, bold: true },
-      ...profile.education.map((e) => ({ text: `${e.degree} — ${e.school} (${e.period})`, size: 26, wrap: true })),
+      // Two lines per school: degree, then school · years (each shrinks to fit one line).
+      ...profile.education.flatMap((e) => [
+        { text: e.degree, size: 28, bold: true },
+        { text: `${e.school} · ${e.period}`, size: 22 },
+      ]),
     ],
     { bg: '#2f4f3a', fg: '#f1faee' },
   );
-  // Certificates as frames on the right wall.
-  const certs = profile.certificates.slice(0, 6);
+  // Certificates as frames on the back wall, right of the chalkboard.
+  const certs = profile.certificates.slice(0, 3);
+  const CERTS_X = 7.5;
   certs.forEach((c, i) => {
-    const z = (i - (certs.length - 1) / 2) * 2.2;
-    room.box('cert-frame', HW - 0.08, 1.05, z, 0.06, 1.5, 2, '#c9a227', { parent: room.wallGroup('right') });
+    const x = CERTS_X + (i - (certs.length - 1) / 2) * 1.9;
+    room.box('cert-frame', x, 1.2, HD - 0.08, 1.7, 1.25, 0.06, '#c9a227', { parent: room.wallGroup('back') });
     room.board(
       `cert-${i}`,
-      'right',
-      HW - 0.12,
-      1.8,
-      z,
-      1.8,
-      1.3,
+      'back',
+      x,
+      1.83,
+      HD - 0.12,
+      1.55,
+      1.1,
       [
         { text: 'CERTIFICATE', size: 14, bold: true },
-        { text: c.name, size: 22, bold: true, wrap: true },
+        { text: c.badge ?? c.name, size: 34, bold: true }, // short label; the full name is in the panel
         { text: [c.issuer, c.year].filter(Boolean).join(' · '), size: 16 },
       ],
       { bg: '#fffcf2', fg: '#2b2d42' },
@@ -568,7 +573,6 @@ function library(room: Room, profile: Profile): Exhibit[] {
       label: 'Read education & certificates',
       content: () => educationPanel(profile),
     },
-    { id: 'certs', x: HW - 1.8, z: 0, label: 'Read certificates', content: () => educationPanel(profile) },
     ...(scholarStation ? [scholarStation] : []),
     ...(research
       ? [{ id: 'research', x: -HW + 1.9, z: 0, label: 'Read research', content: () => experiencePanel(research) }]
