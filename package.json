@@ -1,0 +1,36 @@
+{
+  "name": "profile-3d",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "check:deps": "depcruise src --config .dependency-cruiser.cjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:deps"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.40.0",
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "earcut": "^3.3.0",
+    "simple-icons": "^16.41.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4"
+  }
+}

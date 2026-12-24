@@ -1,0 +1,163 @@
+import { Engine } from '@babylonjs/core/Engines/engine';
+import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Scene } from '@babylonjs/core/scene';
+import { TICK_DT } from './constants.ts';
+import { FixedStep } from './FixedStep.ts';
+import { initPhysics } from './physics.ts';
+import { Simulation } from './Simulation.ts';
+import { CameraRig } from './CameraRig.ts';
+import { DebugHud } from './DebugHud.ts';
+import { ActionMap } from './input/ActionMap.ts';
+import { Input } from './input/Input.ts';
+import { ActorSlot } from './Actor.ts';
+import { Interactions } from './Interactions.ts';
+import { Fade } from './ui/Fade.ts';
+import { Markers } from './Markers.ts';
+import { Panel } from './ui/Panel.ts';
+
+/** Shadow box (meters) around the camera target. */
+const SHADOW_RANGE = 40;
+
+/** Sky color and light levels (e.g. bright outdoors, warm and dim indoors). */
+export interface Lighting {
+  sky: Color3;
+  ambient: number;
+  ambientColor: Color3;
+  sun: number;
+}
+
+/** Everything a feature can use. */
+export interface GameContext {
+  engine: Engine;
+  scene: Scene;
+  camera: CameraRig;
+  sim: Simulation;
+  actions: ActionMap;
+  debug: DebugHud;
+  /** Named spots placed by layout features, read by others. */
+  markers: Markers;
+  /** "Press Enter near X." */
+  interactions: Interactions;
+  /** Modal HTML panel. */
+  panel: Panel;
+  /** The controlled character, as a generic actor (position + teleport). */
+  actor: ActorSlot;
+  /** Fade out, run `during` (teleport…), fade in. Input and interactions pause meanwhile. */
+  transition(during: () => void): Promise<void>;
+  /** Read or change the sky and lights. */
+  lighting: { get(): Lighting; set(l: Lighting): void };
+  /** Make a mesh cast a shadow (receiving is on by default for anything you mark with receiveShadows). */
+  castShadow(mesh: AbstractMesh): void;
+  /** Called after every fixed simulation step. */
+  onTick(fn: () => void): void;
+  /** Called every rendered frame. alpha = position between the last two ticks (0..1). */
+  onFrame(fn: (alpha: number, dt: number) => void): void;
+}
+
+/** A feature registers its systems, views and actions in setup. */
+export interface Feature {
+  name: string;
+  setup(ctx: GameContext): void | Promise<void>;
+}
+
+export interface GameOptions {
+  canvas: HTMLCanvasElement;
+  hud?: HTMLElement | null;
+  /** Called once features are set up and the first frame is about to render. */
+  onReady?: () => void;
+  features: Feature[];
+}
+
+/** Boots Babylon + physics, sets up features, runs the loop. */
+export async function startGame(opts: GameOptions): Promise<GameContext> {
+  await initPhysics();
+
+  const engine = new Engine(opts.canvas, true);
+  const scene = new Scene(engine);
+  scene.clearColor = new Color4(0.53, 0.75, 0.92, 1);
+  const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
+  hemi.intensity = 0.65;
+  hemi.groundColor.set(0.45, 0.45, 0.5);
+  const sun = new DirectionalLight('sun', new Vector3(-0.5, -1, 0.35).normalize(), scene);
+  sun.intensity = 0.85;
+  sun.autoUpdateExtends = false;
+  sun.orthoLeft = sun.orthoBottom = -SHADOW_RANGE / 2;
+  sun.orthoRight = sun.orthoTop = SHADOW_RANGE / 2;
+  sun.shadowMinZ = 1;
+  sun.shadowMaxZ = 120;
+  const shadows = new ShadowGenerator(2048, sun);
+  shadows.usePercentageCloserFiltering = true;
+  shadows.bias = 0.002;
+  shadows.normalBias = 0.02;
+
+  const tickListeners: (() => void)[] = [];
+  const frameListeners: ((alpha: number, dt: number) => void)[] = [];
+  const actions = new ActionMap(new Input(opts.canvas));
+  const panel = new Panel(actions);
+  const actor = new ActorSlot();
+  const interactions = new Interactions(actions, panel, actor);
+  const fade = new Fade(actions);
+  const ctx: GameContext = {
+    engine,
+    scene,
+    camera: new CameraRig(scene, opts.canvas),
+    sim: new Simulation(),
+    actions,
+    debug: new DebugHud(opts.hud ?? null),
+    markers: new Markers(),
+    interactions,
+    panel,
+    actor,
+    transition: async (during) => {
+      interactions.paused = true;
+      await fade.run(during);
+      interactions.paused = false;
+    },
+    lighting: {
+      get: () => ({
+        sky: new Color3(scene.clearColor.r, scene.clearColor.g, scene.clearColor.b),
+        ambient: hemi.intensity,
+        ambientColor: hemi.diffuse.clone(),
+        sun: sun.intensity,
+      }),
+      set: (l) => {
+        scene.clearColor.set(l.sky.r, l.sky.g, l.sky.b, 1);
+        hemi.intensity = l.ambient;
+        hemi.diffuse.copyFrom(l.ambientColor);
+        sun.intensity = l.sun;
+      },
+    },
+    castShadow: (mesh) => shadows.addShadowCaster(mesh, false),
+    onTick: (fn) => tickListeners.push(fn),
+    onFrame: (fn) => frameListeners.push(fn),
+  };
+
+  for (const f of opts.features) await f.setup(ctx);
+
+  const fixed = new FixedStep(TICK_DT);
+  scene.onBeforeRenderObservable.add(() => {
+    const dt = engine.getDeltaTime() / 1000;
+    const alpha = fixed.update(dt, () => {
+      ctx.sim.step();
+      for (const fn of tickListeners) fn();
+      ctx.interactions.update();
+    });
+    for (const fn of frameListeners) fn(alpha, dt);
+    ctx.camera.update();
+    // Keep the shadow box centered on what the camera looks at.
+    const t = ctx.camera.camera.target;
+    sun.position.copyFrom(t).subtractInPlace(sun.direction.scale(60));
+    ctx.debug.set('fps', `fps ${engine.getFps().toFixed(0)}`);
+    ctx.debug.render();
+  });
+  scene.onAfterRenderObservable.addOnce(() => opts.onReady?.());
+  engine.runRenderLoop(() => scene.render());
+  window.addEventListener('resize', () => engine.resize());
+  return ctx;
+}

@@ -1,0 +1,47 @@
+/** All player numbers in one place. Units: meters, seconds, radians. */
+export const PLAYER = {
+  // Shape (capsule): total height = 2 * (halfHeight + radius) = 1.7 m
+  radius: 0.35,
+  halfHeight: 0.5,
+
+  // Movement
+  walkSpeed: 6,
+  runSpeed: 14,
+  groundAccel: 14,
+  airAccel: 3,
+  turnSpeed: 12,
+  gravity: 25,
+  jumpSpeed: 11, // peak height = jumpSpeed² / (2·gravity) ≈ 2.4 m
+  fallResetY: -20,
+
+  // Dash (Z): short burst in the move direction (or facing). One air dash per jump.
+  dash: {
+    speed: 28,
+    duration: 0.18,
+    cooldown: 0.45,
+    endSpeedKeep: 0.4, // fraction of dash speed kept after it ends
+  },
+
+  // Punch combo (3 hits)
+  punch: {
+    duration: [0.36, 0.36, 0.5],
+    activeFrom: 0.1,
+    activeTo: 0.2,
+    reach: 0.8, // hit sphere center, in front of the player
+    hitRadius: 0.55,
+    force: [4, 4, 10],
+    damage: [1, 1, 2],
+    lunge: 2.5, // forward step speed at swing start
+  },
+
+  // Soft auto-aim
+  aimRange: 3,
+  aimAngle: (70 * Math.PI) / 180,
+
+  // Reactions
+  hitstun: 0.35,
+  knockdown: 1.0,
+  getup: 0.5,
+  knockFriction: 5,
+  knockLift: 4, // upward pop on knockdown
+} as const;
