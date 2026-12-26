@@ -6,6 +6,9 @@ Static site (no backend). Plan: [docs/1-plan.md](docs/1-plan.md)
 **Edit your profile in [`src/content/profile.ts`](src/content/profile.ts)**: one house per job, plus an
 Education & Certificates house. Add `?debug` to the URL for the FPS/state overlay.
 
+Every place has its own link: `#/about`, `#/projects`, `#/education`, and `#/<company-id>` for each job
+(e.g. `#/starack`). Opening one drops you there; walking in and out updates the address, and Back works.
+
 ```bash
 pnpm install
 pnpm dev           # http://localhost:28019
@@ -33,3 +36,7 @@ src/
   features/<x>/  one folder per feature; exports a Feature with setup(ctx)
   content/       profile data (the only place with portfolio text)
 ```
+
+## Credits
+
+3D models: [KayKit](https://kaylousberg.com) City Builder Bits, Furniture Bits and Adventurers by Kay Lousberg (CC0), and [Kenney](https://kenney.nl) starter kits (MIT). Details in `public/models/CREDITS.md`.

@@ -20,9 +20,19 @@ export interface CameraView {
   beta: number;
 }
 
+/** Where "Reset view" goes: angle around the target, tilt and distance. */
+export interface CameraHome {
+  alpha: number;
+  beta: number;
+  zoom: number;
+}
+
+/** Outdoors: looking up the street from behind the spawn. */
+const DEFAULT_HOME: CameraHome = { alpha: -Math.PI / 2, beta: 1.1, zoom: START_ZOOM };
+
 /**
  * Third-person orbit camera that follows a node.
- * Right-drag rotates, wheel zooms. Never clips through walls registered with addOccluder.
+ * Drag (left or right button) rotates, wheel zooms; CameraPad adds on-screen buttons. Never clips through walls registered with addOccluder.
  */
 export class CameraRig {
   readonly camera: ArcRotateCamera;
@@ -34,6 +44,9 @@ export class CameraRig {
   /** Zoom the user wants; the actual radius is shorter when a wall is in the way. */
   private desiredRadius: number;
   private lastRadius: number;
+  /** Where a button turn is heading (null = not turning). */
+  private turnTo: number | null = null;
+  private home: CameraHome = { ...DEFAULT_HOME };
   private readonly ray = new Ray(Vector3.Zero(), Vector3.Forward(), 1);
   private readonly scene: Scene;
 
@@ -51,7 +64,7 @@ export class CameraRig {
     c.panningSensibility = 0;
     c.wheelDeltaPercentage = 0.01;
     const pointers = c.inputs.attached.pointers as unknown as { buttons: number[] } | undefined;
-    if (pointers) pointers.buttons = [2];
+    if (pointers) pointers.buttons = [0, 2];
 
     // The camera orbits an invisible anchor that we move to the target each frame.
     this.anchor = CreateBox('camera-anchor', { size: 0.01 }, scene);
@@ -81,6 +94,48 @@ export class CameraRig {
   /** Put the camera behind something facing `yaw` (e.g. after a teleport). */
   setBehind(yaw: number): void {
     this.camera.alpha = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+  }
+
+  /** Smoothly turn around the target by `delta` radians. */
+  turn(delta: number): void {
+    this.turnTo = (this.turnTo ?? this.camera.alpha) + delta;
+  }
+
+  /** Tilt: negative looks more from above, positive more from the side. */
+  tilt(delta: number): void {
+    const c = this.camera;
+    c.beta = Math.min(c.upperBetaLimit ?? 1.5, Math.max(c.lowerBetaLimit ?? 0.3, c.beta + delta));
+  }
+
+  /** Drag-style orbit (radians). */
+  orbit(dAlpha: number, dBeta: number): void {
+    this.turnTo = null;
+    this.camera.alpha -= dAlpha;
+    this.tilt(-dBeta);
+  }
+
+  /** Multiply the zoom distance (<1 = closer). */
+  zoomBy(k: number): void {
+    const max = this.camera.upperRadiusLimit ?? 30;
+    this.desiredRadius = Math.min(max, Math.max(MIN_ZOOM, this.desiredRadius * k));
+  }
+
+  /** Set where Reset view goes. No argument = the outdoor default (looking up the street). */
+  setHome(home: CameraHome = DEFAULT_HOME): void {
+    this.home = { ...home };
+  }
+
+  getHome(): CameraHome {
+    return { ...this.home };
+  }
+
+  /** Back to the home view (smooth turn, the short way round). */
+  reset(): void {
+    const c = this.camera.alpha;
+    const a = this.home.alpha;
+    this.turnTo = c + Math.atan2(Math.sin(a - c), Math.cos(a - c));
+    this.camera.beta = this.home.beta;
+    this.desiredRadius = Math.min(this.home.zoom, this.camera.upperRadiusLimit ?? 30);
   }
 
   follow(node: TransformNode | null, heightOffset = 0.8): void {
@@ -113,6 +168,13 @@ export class CameraRig {
     this.anchor.position.y += this.heightOffset;
 
     const c = this.camera;
+    if (this.turnTo !== null) {
+      const d = this.turnTo - c.alpha;
+      if (Math.abs(d) < 0.002) {
+        c.alpha = this.turnTo;
+        this.turnTo = null;
+      } else c.alpha += d * 0.18;
+    }
     // Wheel zoom since last frame goes to the desired radius.
     this.desiredRadius = Math.min(
       c.upperRadiusLimit ?? 30,

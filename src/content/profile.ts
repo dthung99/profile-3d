@@ -47,6 +47,18 @@ export interface Certificate {
   url?: string;
 }
 
+/** A prize, shown as a 3D medal (or cup) on the trophy shelf. */
+export interface Award {
+  title: string;
+  medal: 'gold' | 'silver' | 'bronze' | 'cup';
+}
+
+/** Volunteering / leadership, shown as a pinned note on the community board. */
+export interface Activity {
+  title: string;
+  role: string;
+}
+
 export interface Project {
   /** Unique, URL-safe. Used for ids. */
   id: string;
@@ -71,6 +83,10 @@ export interface Profile {
   /** Research roles, shown in the Education house (not as their own house). */
   research: Experience[];
   certificates: Certificate[];
+  /** Trophy shelf in the Education house. */
+  awards: Award[];
+  /** Extracurricular activities board in the Education house. */
+  community: Activity[];
 }
 
 export const PROFILE: Profile = {
@@ -164,6 +180,11 @@ export const PROFILE: Profile = {
       degree: 'Doctor of Medicine (MD), Distinction',
       period: '2017 – 2023',
     },
+    {
+      school: 'Huynh Man Dat High School for the Gifted',
+      degree: 'Gifted program, Mathematics',
+      period: '2014 – 2017',
+    },
   ],
   research: [
     {
@@ -173,9 +194,9 @@ export const PROFILE: Profile = {
       period: '2019 – 2023',
       summary: 'Medical research alongside medical school: data analysis, automation and team leadership.',
       highlights: [
-        'Led teams of 20+ researchers.',
-        'Published 10+ peer-reviewed papers.',
-        'Automated workflows and data analysis with Python and R.',
+        'Published 10+ peer-reviewed papers, including first-author work.',
+        'Led research teams of up to 20 people.',
+        'Peer reviewer for medical journals.',
       ],
       tech: ['Python', 'R'],
     },
@@ -184,5 +205,17 @@ export const PROFILE: Profile = {
     { name: 'AWS Certified Solutions Architect – Professional', issuer: 'Amazon Web Services', badge: 'AWS SA Pro' },
     { name: 'AWS Certified Security – Specialty', issuer: 'Amazon Web Services', badge: 'AWS Security' },
     { name: 'IELTS 8.0', issuer: 'British Council / IDP', badge: 'IELTS 8.0' },
+  ],
+  awards: [
+    { title: 'Consolation prize, National Mathematics Contest for Excellent Students (twice)', medal: 'silver' },
+    { title: 'Bronze, Mathematics Olympiad for High School and College Students', medal: 'bronze' },
+    { title: 'Gold, National Violympic Math', medal: 'gold' },
+    { title: '#1, Provincial Math Contest (twice)', medal: 'cup' },
+  ],
+  community: [
+    { title: 'Myopia awareness for school kids', role: 'Project leader' },
+    { title: 'Green Summer volunteer campaign', role: 'Steering committee' },
+    { title: 'Health insurance awareness campaign', role: 'Head organizer' },
+    { title: 'Organized 10+ student events', role: 'Student association' },
   ],
 };

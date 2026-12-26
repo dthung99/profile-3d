@@ -5,14 +5,19 @@ import { playerFeature } from './features/player/index.ts';
 import { propsFeature } from './features/props/index.ts';
 
 const loading = document.querySelector<HTMLElement>('#loading');
+const debug = new URLSearchParams(location.search).has('debug');
 
 startGame({
   canvas: document.querySelector<HTMLCanvasElement>('#game')!,
-  hud: new URLSearchParams(location.search).has('debug') ? document.querySelector<HTMLElement>('#status') : null,
+  hud: debug ? document.querySelector<HTMLElement>('#status') : null,
   // Order matters: the city adds markers that props read.
   features: [cityFeature(), propsFeature, playerFeature({ spawn: SPAWN })],
   onReady: () => loading?.classList.add('done'),
-}).catch((err: unknown) => {
-  console.error(err);
-  if (loading) loading.textContent = 'Could not start the 3D view. Try a recent Chrome, Edge, Firefox or Safari.';
-});
+})
+  .then((ctx) => {
+    if (debug) Object.assign(window, { game: ctx }); // poke at it from the console
+  })
+  .catch((err: unknown) => {
+    console.error(err);
+    if (loading) loading.textContent = 'Could not start the 3D view. Try a recent Chrome, Edge, Firefox or Safari.';
+  });

@@ -17,9 +17,11 @@ import { ActionMap } from './input/ActionMap.ts';
 import { Input } from './input/Input.ts';
 import { ActorSlot } from './Actor.ts';
 import { Interactions } from './Interactions.ts';
+import { CameraPad } from './ui/CameraPad.ts';
 import { Fade } from './ui/Fade.ts';
 import { Markers } from './Markers.ts';
 import { Panel } from './ui/Panel.ts';
+import { Models } from './Models.ts';
 
 /** Shadow box (meters) around the camera target. */
 const SHADOW_RANGE = 40;
@@ -54,6 +56,8 @@ export interface GameContext {
   lighting: { get(): Lighting; set(l: Lighting): void };
   /** Make a mesh cast a shadow (receiving is on by default for anything you mark with receiveShadows). */
   castShadow(mesh: AbstractMesh): void;
+  /** glTF model library (load once, spawn copies). */
+  models: Models;
   /** Called after every fixed simulation step. */
   onTick(fn: () => void): void;
   /** Called every rendered frame. alpha = position between the last two ticks (0..1). */
@@ -80,12 +84,18 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
 
   const engine = new Engine(opts.canvas, true);
   const scene = new Scene(engine);
-  scene.clearColor = new Color4(0.53, 0.75, 0.92, 1);
+  scene.clearColor = new Color4(0.6, 0.8, 0.95, 1);
+  // Soft distance fog in the sky color: depth without hard edges where the ground ends.
+  scene.fogMode = Scene.FOGMODE_LINEAR;
+  scene.fogStart = 70;
+  scene.fogEnd = 190;
+  scene.fogColor = new Color3(0.6, 0.8, 0.95);
   const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
   hemi.intensity = 0.65;
-  hemi.groundColor.set(0.45, 0.45, 0.5);
+  hemi.groundColor.set(0.42, 0.48, 0.4);
   const sun = new DirectionalLight('sun', new Vector3(-0.5, -1, 0.35).normalize(), scene);
-  sun.intensity = 0.85;
+  sun.intensity = 0.9;
+  sun.diffuse.set(1, 0.95, 0.85);
   sun.autoUpdateExtends = false;
   sun.orthoLeft = sun.orthoBottom = -SHADOW_RANGE / 2;
   sun.orthoRight = sun.orthoTop = SHADOW_RANGE / 2;
@@ -128,15 +138,18 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
       }),
       set: (l) => {
         scene.clearColor.set(l.sky.r, l.sky.g, l.sky.b, 1);
+        scene.fogColor.copyFrom(l.sky);
         hemi.intensity = l.ambient;
         hemi.diffuse.copyFrom(l.ambientColor);
         sun.intensity = l.sun;
       },
     },
     castShadow: (mesh) => shadows.addShadowCaster(mesh, false),
+    models: new Models(scene, (mesh) => shadows.addShadowCaster(mesh, false)),
     onTick: (fn) => tickListeners.push(fn),
     onFrame: (fn) => frameListeners.push(fn),
   };
+  const pad = new CameraPad(ctx.camera);
 
   for (const f of opts.features) await f.setup(ctx);
 
@@ -150,6 +163,7 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
     });
     for (const fn of frameListeners) fn(alpha, dt);
     ctx.camera.update();
+    pad.update();
     // Keep the shadow box centered on what the camera looks at.
     const t = ctx.camera.camera.target;
     sun.position.copyFrom(t).subtractInPlace(sun.direction.scale(60));

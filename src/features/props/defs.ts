@@ -158,18 +158,31 @@ export const PROP_DEFS: Record<string, PropDef> = {
     debris: { count: 7, size: 0.14, colors: ['#3a86ff', '#495057'] },
     build: (root, m) => {
       const s = root.getScene();
+      const blue = '#3a86ff';
+      const dark = '#2b2d42';
+      // Classic rounded-top mailbox on a post, with a red flag up.
+      const top = CreateCylinder('mailbox-top', { diameter: 0.34, height: 0.52, tessellation: 12, arc: 0.5 }, s);
+      top.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+      const flagPole = CreateBox('mailbox-flag-pole', { width: 0.03, height: 0.3, depth: 0.03 }, s);
+      const flag = CreateBox('mailbox-flag', { width: 0.03, height: 0.12, depth: 0.16 }, s);
       return [
-        part(CreateBox('mailbox-post', { width: 0.1, height: 1, depth: 0.1 }, s), root, m, '#495057', 0, 0.5, 0),
-        part(CreateBox('mailbox', { width: 0.32, height: 0.3, depth: 0.5 }, s), root, m, '#3a86ff', 0, 1.1, 0),
+        part(CreateBox('mailbox-base', { width: 0.3, height: 0.06, depth: 0.3 }, s), root, m, dark, 0, 0.03, 0),
+        part(CreateBox('mailbox-post', { width: 0.1, height: 0.95, depth: 0.1 }, s), root, m, '#7f5539', 0, 0.5, 0),
+        part(CreateBox('mailbox-shelf', { width: 0.3, height: 0.04, depth: 0.56 }, s), root, m, '#7f5539', 0, 0.98, 0),
+        part(CreateBox('mailbox-body', { width: 0.34, height: 0.2, depth: 0.52 }, s), root, m, blue, 0, 1.1, 0),
+        part(top, root, m, blue, 0, 1.2, 0),
+        part(CreateBox('mailbox-door', { width: 0.3, height: 0.3, depth: 0.03 }, s), root, m, '#2f6fd6', 0, 1.17, 0.26),
         part(
-          CreateBox('mailbox-flag', { width: 0.03, height: 0.18, depth: 0.06 }, s),
+          CreateBox('mailbox-handle', { width: 0.08, height: 0.03, depth: 0.03 }, s),
           root,
           m,
-          '#e63946',
-          0.18,
-          1.2,
-          -0.1,
+          '#ffd166',
+          0,
+          1.26,
+          0.29,
         ),
+        part(flagPole, root, m, '#e63946', 0.19, 1.27, -0.08),
+        part(flag, root, m, '#e63946', 0.19, 1.36, -0.01),
       ];
     },
   },
@@ -181,14 +194,72 @@ export const PROP_DEFS: Record<string, PropDef> = {
     debris: { count: 9, size: 0.18, colors: ['#a26a42', '#343a40'] },
     build: (root, m) => {
       const s = root.getScene();
-      const wood = '#a26a42';
-      const iron = '#343a40';
-      return [
-        part(CreateBox('bench-seat', { width: 1.6, height: 0.08, depth: 0.5 }, s), root, m, wood, 0, 0.45, 0),
-        part(CreateBox('bench-back', { width: 1.6, height: 0.35, depth: 0.06 }, s), root, m, wood, 0, 0.75, -0.24),
-        part(CreateBox('bench-leg', { width: 0.08, height: 0.45, depth: 0.45 }, s), root, m, iron, -0.7, 0.22, 0),
-        part(CreateBox('bench-leg', { width: 0.08, height: 0.45, depth: 0.45 }, s), root, m, iron, 0.7, 0.22, 0),
-      ];
+      const wood = '#c47f45';
+      const iron = '#2b2d42';
+      const parts: Mesh[] = [];
+      // Slatted seat and back on two cast-iron side frames with armrests.
+      for (const [i, z] of [-0.15, 0.02, 0.19].entries())
+        parts.push(
+          part(CreateBox(`bench-seat${i}`, { width: 1.6, height: 0.06, depth: 0.14 }, s), root, m, wood, 0, 0.46, z),
+        );
+      for (const [i, y] of [0.66, 0.84].entries()) {
+        const slat = part(
+          CreateBox(`bench-back${i}`, { width: 1.6, height: 0.13, depth: 0.05 }, s),
+          root,
+          m,
+          wood,
+          0,
+          y,
+          -0.25 - (y - 0.6) * 0.15,
+        );
+        slat.rotation.x = -0.15;
+        parts.push(slat);
+      }
+      for (const x of [-0.68, 0.68]) {
+        parts.push(
+          part(
+            CreateBox('bench-leg-front', { width: 0.07, height: 0.46, depth: 0.07 }, s),
+            root,
+            m,
+            iron,
+            x,
+            0.23,
+            0.2,
+          ),
+        );
+        const back = part(
+          CreateBox('bench-leg-back', { width: 0.07, height: 0.95, depth: 0.07 }, s),
+          root,
+          m,
+          iron,
+          x,
+          0.47,
+          -0.24,
+        );
+        back.rotation.x = -0.15;
+        parts.push(back);
+        parts.push(
+          part(CreateBox('bench-rail', { width: 0.07, height: 0.06, depth: 0.48 }, s), root, m, iron, x, 0.42, -0.02),
+        );
+        parts.push(
+          part(CreateBox('bench-arm', { width: 0.09, height: 0.05, depth: 0.44 }, s), root, m, wood, x, 0.68, -0.02),
+        );
+        parts.push(
+          part(
+            CreateBox('bench-arm-post', { width: 0.05, height: 0.22, depth: 0.05 }, s),
+            root,
+            m,
+            iron,
+            x,
+            0.57,
+            0.17,
+          ),
+        );
+        parts.push(
+          part(CreateBox('bench-foot', { width: 0.12, height: 0.03, depth: 0.55 }, s), root, m, iron, x, 0.015, -0.02),
+        );
+      }
+      return parts;
     },
   },
 };

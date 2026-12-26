@@ -3,7 +3,7 @@ import { PLAYER_BINDINGS } from './bindings.ts';
 import { NO_INPUT, type PlayerInput } from './input.ts';
 import { PlayerControls } from './PlayerControls.ts';
 import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
-import { PlayerView } from './PlayerView.ts';
+import { CHARACTER_MODEL, PlayerView } from './PlayerView.ts';
 
 export { PLAYER_BINDINGS, type PlayerAction } from './bindings.ts';
 export { NO_INPUT, type PlayerInput } from './input.ts';
@@ -30,7 +30,8 @@ const DUMMY_COLORS = ['#e8a33d', '#d0d0d0', '#b07cc6', '#6cc6a5'];
 export function playerFeature(opts: PlayerOptions = {}): Feature {
   return {
     name: 'player',
-    setup(ctx) {
+    async setup(ctx) {
+      await ctx.models.load(CHARACTER_MODEL);
       ctx.actions.bind(PLAYER_BINDINGS);
       const controls = new PlayerControls(ctx.actions, ctx.camera);
       const players: Player[] = [];
@@ -38,8 +39,13 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       const add = (id: string, color: string, pos: Vec3, input: () => PlayerInput): Player => {
         const sim = new PlayerSim(ctx.sim, id, pos);
         const snap = sim.snapshot();
-        const p: Player = { sim, view: new PlayerView(ctx.scene, id, color), input, prev: snap, curr: snap };
-        for (const m of p.view.root.getChildMeshes()) ctx.castShadow(m);
+        const p: Player = {
+          sim,
+          view: new PlayerView(ctx.scene, ctx.models, id, color),
+          input,
+          prev: snap,
+          curr: snap,
+        };
         players.push(p);
         return p;
       };

@@ -4,10 +4,10 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
-import { RAPIER, type GameContext } from '../../engine/index.ts';
+import { RAPIER, type GameContext, type Models, type SpawnOptions, type Spawned } from '../../engine/index.ts';
 
 /** Shared helpers for building: material cache, static colliders, shadows, camera occluders. */
 export class Builder {
@@ -18,8 +18,15 @@ export class Builder {
   /** Meshes that spin in place (door markers). */
   readonly spinners: Mesh[] = [];
 
+  readonly models: Models;
+  /** Every mesh made through finish(), for mergeStatic. */
+  private readonly made: Mesh[] = [];
+  private readonly casters = new WeakSet<Mesh>();
+  private readonly occluders = new WeakSet<Mesh>();
+
   constructor(ctx: GameContext) {
     this.ctx = ctx;
+    this.models = ctx.models;
     this.scene = ctx.scene;
     this.world = ctx.sim.world;
   }
@@ -42,8 +49,12 @@ export class Builder {
     mesh.material = this.mat(color);
     mesh.isPickable = false;
     if (opts.parent) mesh.parent = opts.parent;
-    if (opts.cast ?? true) this.ctx.castShadow(mesh);
+    if (opts.cast ?? true) {
+      this.ctx.castShadow(mesh);
+      this.casters.add(mesh);
+    }
     mesh.receiveShadows = opts.receive ?? true;
+    this.made.push(mesh);
     return mesh;
   }
 
@@ -51,8 +62,44 @@ export class Builder {
     return this.finish(CreateBox(name, { width: w, height: h, depth: d }, this.scene), color, opts);
   }
 
+  /** A copy of a loaded glTF model (see Models.load). */
+  model(path: string, name: string, opts: SpawnOptions = {}): Spawned {
+    return this.models.spawnSync(path, name, opts);
+  }
+
   occlude(mesh: Mesh): void {
     this.ctx.camera.addOccluder(mesh);
+    this.occluders.add(mesh);
+  }
+
+  /** Bookmark for mergeStatic: meshes made after this point. */
+  mark(): number {
+    return this.made.length;
+  }
+
+  /**
+   * Bake meshes made since `since` into one mesh per material: hundreds of boxes → a few draw calls.
+   * Leaves alone camera occluders, anything with children, and whatever `keep` says (moving or fading parts).
+   */
+  mergeStatic(since = 0, keep: (m: Mesh) => boolean = () => false): void {
+    const groups = new Map<number, Mesh[]>();
+    for (const m of this.made.slice(since)) {
+      if (m.isDisposed() || !m.material || this.occluders.has(m) || m.getChildren().length || keep(m)) continue;
+      const id = m.material.uniqueId;
+      let g = groups.get(id);
+      if (!g) groups.set(id, (g = []));
+      g.push(m);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const cast = g.some((m) => this.casters.has(m));
+      const merged = Mesh.MergeMeshes(g, true, true);
+      if (!merged) continue;
+      merged.isPickable = false;
+      merged.receiveShadows = true;
+      merged.freezeWorldMatrix();
+      if (cast) this.ctx.castShadow(merged);
+    }
   }
 
   /** Static box collider. (x, z) is the center on the ground plane; y is the center height. */
@@ -146,4 +193,22 @@ export function signMesh(
   plane.material = m;
   plane.isPickable = false;
   return plane;
+}
+
+export function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Lighten (+k) or darken (−k) a hex color. */
+export function shade(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1, 7), 16);
+  const ch = (v: number) =>
+    Math.round(Math.max(0, Math.min(255, k >= 0 ? v + (255 - v) * k : v * (1 + k))))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
 }

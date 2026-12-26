@@ -1,6 +1,6 @@
 import type { Collider, World } from '@dimforge/rapier3d-compat';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { RAPIER, type HitInfo, type Hittable, type Vec3 } from '../../engine/index.ts';
@@ -15,6 +15,27 @@ const REPAIR_TIME = 2.2;
 const POP_TIME = 0.35;
 const GHOST = new Color3(0.4, 0.9, 1);
 const FLASH = new Color3(1, 1, 1);
+
+function mergeByMaterial(parts: Mesh[], root: TransformNode): Mesh[] {
+  const groups = new Map<unknown, Mesh[]>();
+  for (const m of parts) {
+    const g = groups.get(m.material);
+    if (g) g.push(m);
+    else groups.set(m.material, [m]);
+  }
+  const out: Mesh[] = [];
+  for (const g of groups.values()) {
+    const merged = g.length > 1 ? Mesh.MergeMeshes(g, true, true) : null;
+    if (!merged) {
+      out.push(...g);
+      continue;
+    }
+    merged.parent = root;
+    merged.isPickable = false;
+    out.push(merged);
+  }
+  return out;
+}
 
 /** A breakable object: a Hittable with HP, a static collider and a small state machine. */
 export class Prop implements Hittable {
@@ -55,9 +76,11 @@ export class Prop implements Hittable {
     );
 
     this.root = new TransformNode(id, scene);
+    // Build at the origin and bake parts that share a material into one mesh (fewer draw calls),
+    // then move the whole thing into place.
+    this.meshes = mergeByMaterial(def.build(this.root, mats), this.root);
     this.root.position.set(pos.x, pos.y, pos.z);
     this.root.rotation.y = yaw;
-    this.meshes = def.build(this.root, mats);
     for (const m of this.meshes) m.overlayColor = FLASH;
   }
 

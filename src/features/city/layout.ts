@@ -65,7 +65,7 @@ export function layoutCity(profile: Profile): CityLayout {
       : []),
     {
       id: 'house-education',
-      title: profile.research.length ? 'Education & Research' : 'Education & Certificates',
+      title: 'Education & Beyond',
       subtitle: `${profile.education.length} school${profile.education.length === 1 ? '' : 's'} · ${profile.certificates.length} certificate${profile.certificates.length === 1 ? '' : 's'}`,
       color: '#d8e2dc',
       content: { kind: 'education' as const },

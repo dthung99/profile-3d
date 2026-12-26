@@ -70,11 +70,35 @@ export function experiencePanel(e: Experience): HTMLElement {
   );
 }
 
+export function awardsPanel(p: Profile): HTMLElement {
+  return el(
+    'article',
+    {},
+    el('h2', { text: 'Math Awards' }),
+    el('ul', {}, ...p.awards.map((a) => el('li', { text: a.title }))),
+  );
+}
+
+export function communityPanel(p: Profile): HTMLElement {
+  return el(
+    'article',
+    {},
+    el('h2', { text: 'Extracurricular Activities' }),
+    el(
+      'ul',
+      {},
+      ...p.community.map((c) =>
+        el('li', {}, el('strong', { text: c.title }), el('span', { className: 'meta', text: ` — ${c.role}` })),
+      ),
+    ),
+  );
+}
+
 export function educationPanel(p: Profile): HTMLElement {
   return el(
     'article',
     {},
-    el('h2', { text: p.research.length ? 'Education & Research' : 'Education & Certificates' }),
+    el('h2', { text: 'Education & Beyond' }),
     el('h3', { text: 'Education' }),
     el(
       'ul',

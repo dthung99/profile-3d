@@ -1,0 +1,167 @@
+import '@babylonjs/loaders/glTF/glTFFileLoader';
+import '@babylonjs/loaders/glTF/2.0/glTFLoader';
+import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_texture_transform'; // the only extension our models use
+import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
+import type { AssetContainer } from '@babylonjs/core/assetContainer';
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import type { Material } from '@babylonjs/core/Materials/material';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import type { Scene } from '@babylonjs/core/scene';
+
+export interface SpawnOptions {
+  parent?: TransformNode | null;
+  x?: number;
+  y?: number;
+  z?: number;
+  yaw?: number;
+  /** Uniform scale. Ignored when `height`, `width` or `depth` is given. */
+  scale?: number;
+  /** Scale so the model is this tall (meters). */
+  height?: number;
+  /** Scale so the model is this wide along x (meters). */
+  width?: number;
+  /** Scale so the model is this deep along z (meters). */
+  depth?: number;
+  /** Cast a shadow (default true). */
+  shadow?: boolean;
+  /** Real copies instead of GPU instances, e.g. to give a copy its own materials. Default false. */
+  clone?: boolean;
+}
+
+export interface Spawned {
+  /** Put this where you want the model; its origin is the model's bottom center. */
+  root: TransformNode;
+  meshes: AbstractMesh[];
+  animations: AnimationGroup[];
+}
+
+interface Entry {
+  container: AssetContainer;
+  /** Size and bottom-center offset of the untouched model. */
+  size: Vector3;
+  center: Vector3;
+}
+
+/**
+ * glTF model library: load once, spawn many copies (geometry is shared).
+ * Materials become flat StandardMaterials so models light like the rest of the scene.
+ */
+export class Models {
+  private readonly entries = new Map<string, Promise<Entry>>();
+  private readonly mats = new Map<Material, StandardMaterial>();
+  private readonly scene: Scene;
+  private readonly base: string;
+  private readonly castShadow: (m: AbstractMesh) => void;
+
+  constructor(scene: Scene, castShadow: (m: AbstractMesh) => void, base = `${import.meta.env.BASE_URL}models/`) {
+    this.scene = scene;
+    this.castShadow = castShadow;
+    this.base = base;
+  }
+
+  /** Start loading (paths relative to /models/, e.g. 'kaykit-city/bench.gltf'). */
+  load(...paths: string[]): Promise<void> {
+    return Promise.all(paths.map((p) => this.entry(p))).then(() => undefined);
+  }
+
+  /** Is this model loaded? (spawnSync needs it.) */
+  has(path: string): boolean {
+    return this.ready.has(path);
+  }
+
+  private readonly ready = new Map<string, Entry>();
+
+  private entry(path: string): Promise<Entry> {
+    let e = this.entries.get(path);
+    if (!e) {
+      e = LoadAssetContainerAsync(this.base + path, this.scene).then((container) => {
+        for (const m of container.meshes) {
+          if (m.material) m.material = this.flat(m.material);
+          m.receiveShadows = true; // instances use their source's setting
+        }
+        // Measure once, at the origin.
+        const probe = container.instantiateModelsToScene(undefined, false, { doNotInstantiate: true });
+        const root = probe.rootNodes[0] as TransformNode;
+        root.computeWorldMatrix(true);
+        const { min, max } = root.getHierarchyBoundingVectors(true);
+        probe.dispose();
+        const entry: Entry = {
+          container,
+          size: max.subtract(min),
+          center: new Vector3((min.x + max.x) / 2, min.y, (min.z + max.z) / 2),
+        };
+        this.ready.set(path, entry);
+        return entry;
+      });
+      this.entries.set(path, e);
+    }
+    return e;
+  }
+
+  /** Natural size of a loaded model (meters). */
+  size(path: string): Vector3 {
+    const e = this.ready.get(path);
+    if (!e) throw new Error(`Model not loaded: ${path}`);
+    return e.size.clone();
+  }
+
+  async spawn(path: string, name: string, opts: SpawnOptions = {}): Promise<Spawned> {
+    await this.entry(path);
+    return this.spawnSync(path, name, opts);
+  }
+
+  /** Spawn a model that is already loaded (see load). */
+  spawnSync(path: string, name: string, opts: SpawnOptions = {}): Spawned {
+    const e = this.ready.get(path);
+    if (!e) throw new Error(`Model not loaded: ${path}`);
+    const inst = e.container.instantiateModelsToScene((n) => `${name}-${n}`, false, {
+      doNotInstantiate: opts.clone ?? false,
+    });
+    const holder = new TransformNode(name, this.scene);
+    const inner = new TransformNode(`${name}-inner`, this.scene);
+    inner.parent = holder;
+    let s = opts.scale ?? 1;
+    if (opts.height) s = opts.height / e.size.y;
+    else if (opts.width) s = opts.width / e.size.x;
+    else if (opts.depth) s = opts.depth / e.size.z;
+    // Width and depth both given: stretch to fit both (flat things like rugs).
+    const sx = opts.width && opts.depth ? opts.width / e.size.x : s;
+    const sz = opts.width && opts.depth ? opts.depth / e.size.z : s;
+    inner.scaling.set(sx, s, sz);
+    inner.position.set(-e.center.x * sx, -e.center.y * s, -e.center.z * sz);
+    for (const r of inst.rootNodes) r.parent = inner;
+    holder.parent = opts.parent ?? null;
+    holder.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
+    holder.rotation.y = opts.yaw ?? 0;
+    const meshes = holder.getChildMeshes(false);
+    for (const m of meshes) {
+      m.isPickable = false;
+      if (m instanceof Mesh) m.receiveShadows = true;
+      if ((opts.shadow ?? true) && m.getTotalVertices() > 0) this.castShadow(m);
+    }
+    return { root: holder, meshes, animations: inst.animationGroups };
+  }
+
+  private flat(src: Material): StandardMaterial {
+    let m = this.mats.get(src);
+    if (m) return m;
+    const pbr = src as Material & { albedoTexture?: BaseTexture | null; albedoColor?: Color3 };
+    m = new StandardMaterial(`flat-${src.name}`, this.scene);
+    m.specularColor = Color3.Black();
+    if (pbr.albedoTexture) {
+      m.diffuseTexture = pbr.albedoTexture;
+      if (pbr.albedoTexture instanceof Texture) pbr.albedoTexture.updateSamplingMode(Texture.BILINEAR_SAMPLINGMODE);
+    }
+    m.diffuseColor = pbr.albedoColor?.clone() ?? Color3.White();
+    m.backFaceCulling = src.backFaceCulling;
+    this.mats.set(src, m);
+    return m;
+  }
+}
