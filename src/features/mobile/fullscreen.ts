@@ -18,6 +18,36 @@ export function isInstalled(): boolean {
   );
 }
 
+const root = document.documentElement as WebkitElement;
+const doc = document as WebkitDocument;
+
+/** Can this browser put a page full screen? (Not iPhone Safari.) */
+export function canFullscreen(): boolean {
+  return !!(root.requestFullscreen || root.webkitRequestFullscreen);
+}
+
+/** Go full screen and, on phones, sideways. Call from a tap (browsers require it). */
+export async function enterFullscreen(): Promise<void> {
+  try {
+    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+    else root.webkitRequestFullscreen?.();
+    // Phones: play sideways. Only allowed in fullscreen, and not everywhere.
+    await (screen.orientation as LockableOrientation | undefined)?.lock?.('landscape');
+  } catch {
+    /* not allowed here (desktop orientation lock, iframe…): fullscreen alone is fine */
+  }
+}
+
+/** iPhone: how to get the game full screen anyway (Add to Home Screen). */
+export function explainInstall(ctx: GameContext): void {
+  ctx.hud.popup(
+    `<b>Play full screen</b>
+      <p>Tap <b>Share</b> <span class="share-icon">⬆︎</span> then <b>Add to Home Screen</b>.
+      Open Folioville from your home screen: no browser bars, just the game.</p>`,
+    { className: 'install-tip' },
+  );
+}
+
 /**
  * ⛶ button (F): fullscreen on desktop, Android and iPad, and turn the phone sideways.
  * iPhone Safari can't do that for a page, so there it explains "Add to Home Screen",
@@ -25,33 +55,13 @@ export function isInstalled(): boolean {
  */
 export function setupFullscreen(ctx: GameContext): void {
   if (isInstalled()) return; // nothing to do: no browser bars
-  const root = document.documentElement as WebkitElement;
-  const doc = document as WebkitDocument;
-  const supported = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  const supported = canFullscreen();
   const isFull = () => !!(doc.fullscreenElement ?? doc.webkitFullscreenElement);
 
-  const enter = async () => {
-    try {
-      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
-      else root.webkitRequestFullscreen?.();
-      // Phones: play sideways. Only allowed in fullscreen, and not everywhere.
-      await (screen.orientation as LockableOrientation | undefined)?.lock?.('landscape');
-    } catch {
-      /* not allowed here (desktop orientation lock, iframe…): fullscreen alone is fine */
-    }
-  };
   const exit = () => {
     if (doc.exitFullscreen) void doc.exitFullscreen().catch(() => {});
     else doc.webkitExitFullscreen?.();
   };
-  const explainInstall = () =>
-    ctx.hud.popup(
-      `<b>Play full screen</b>
-      <p>Tap <b>Share</b> <span class="share-icon">⬆︎</span> then <b>Add to Home Screen</b>.
-      Open Folioville from your home screen: no browser bars, just the game.</p>`,
-      { className: 'install-tip' },
-    );
-
   const btn = ctx.hud.button({
     id: 'fullscreen',
     icon: EXPAND,
@@ -60,8 +70,8 @@ export function setupFullscreen(ctx: GameContext): void {
     order: 90,
     onClick: () => {
       if (isFull()) exit();
-      else if (supported) void enter();
-      else explainInstall();
+      else if (supported) void enterFullscreen();
+      else explainInstall(ctx);
     },
   });
   const icon = btn.querySelector('.hud-icon');

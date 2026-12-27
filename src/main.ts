@@ -28,7 +28,10 @@ startGame({
     playerFeature({ spawn: SPAWN }),
     mobileFeature,
   ],
-  onReady: () => loading?.classList.add('done'),
+  // Phones keep it up for a "Tap to play" (mobile feature: that tap allows full screen).
+  onReady: () => {
+    if (!loading?.dataset.gate) loading?.classList.add('done');
+  },
 })
   .then((ctx) => {
     if (debug) Object.assign(window, { game: ctx }); // poke at it from the console
