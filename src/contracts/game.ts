@@ -37,8 +37,8 @@ export interface Mods {
   magnet?: number;
   /** Coin multiplier (lucky clover: 1.5). */
   coinMul?: number;
-  /** Tech logos glow through walls (graduation cap). */
-  xray?: number;
+  /** Chance (0..1) that a hit crits for double damage (graduation cap). */
+  crit?: number;
 }
 
 /** How the swing looks; the gear feature decides what it hits. */
@@ -47,7 +47,8 @@ export type SwingMove = 'chop' | 'slice' | 'spin' | 'throw' | 'cast' | 'raise';
 export interface Loadout {
   mods: Mods;
   /** Equipped hand item: C swings it instead of punching. */
-  weapon: { id: string; move: SwingMove; time: number } | null;
+  /** onX: a tool used with X (grappling hook); C stays your normal punches. */
+  weapon: { id: string; move: SwingMove; time: number; range: number; onX?: boolean } | null;
 }
 
 /** A spot to jump to in god view. */
@@ -107,7 +108,9 @@ declare module '../engine/State.ts' {
     'badge.found': { id: string; name: string };
     /** Draw a swing: a fading crescent of this radius and arc (radians) facing yaw. */
     'fx.slash': { x: number; y: number; z: number; yaw: number; radius: number; arc: number; color?: string };
-    /** A hit landed here: flash, sparks, a little shake. power ~1 (0.5 light … 2 huge). */
+    /** Pop-up text over a spot (CRIT!, damage numbers), rising and fading. */
+    'fx.text': { x: number; y: number; z: number; text: string; color?: string; big?: boolean };
+    /** A hit landed here: flash and sparks. power ~1 (0.5 light … 2 huge). */
     'fx.impact': { x: number; y: number; z: number; power: number };
     /** First-visit intro popup was closed. */
     'intro.done': void;

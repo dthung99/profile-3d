@@ -15,6 +15,8 @@ export interface HitInfo {
   knockdown: boolean;
   /** Seconds the target can't move (frost). */
   stun?: number;
+  /** A critical hit (graduation cap): enemies hit this way drop extra coins. */
+  crit?: boolean;
 }
 
 /** Anything that can be hit: players now, destructible objects later. */
@@ -60,23 +62,37 @@ export class HitSystem {
     return this.targets.get(id);
   }
 
-  /** Nearest target within `range` and `maxAngle` of the facing direction (soft auto-aim). */
-  nearestInFront(from: Vec3, yaw: number, range: number, maxAngle: number, excludeId: string): Hittable | null {
+  /**
+   * The target closest to a straight line ahead (auto-aim for every attack):
+   * whatever is nearest to where you point, up to `range`, at most `width` to either side.
+   * Nearness only breaks ties, so a crate beside you doesn't steal aim from an enemy straight ahead.
+   * Ids starting with `prefer` (enemies) win over anything less than a metre closer to the line.
+   */
+  closestToPath(
+    from: Vec3,
+    yaw: number,
+    range: number,
+    width: number,
+    excludeId: string,
+    prefer?: string,
+  ): Hittable | null {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     let best: Hittable | null = null;
-    let bestDist = range;
+    let bestScore = Infinity;
     for (const t of this.targets.values()) {
       if (t.id === excludeId || !t.canBeHit()) continue;
       const p = t.position();
       const dx = p.x - from.x;
       const dz = p.z - from.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > bestDist || dist < 1e-4) continue;
-      const angle = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / dist)));
-      if (angle <= maxAngle) {
+      const along = dx * fx + dz * fz;
+      if (along < 0.3 || along > range) continue;
+      const side = Math.abs(dx * fz - dz * fx);
+      if (side > width) continue;
+      const score = side + along * 0.05 - (prefer && t.id.startsWith(prefer) ? 1 : 0);
+      if (score < bestScore) {
         best = t;
-        bestDist = dist;
+        bestScore = score;
       }
     }
     return best;

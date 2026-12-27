@@ -8,7 +8,7 @@ import {
   type Simulation,
   type Vec3,
 } from '../../engine/index.ts';
-import type { Loadout, Mods } from '../../contracts/game.ts';
+import { ENEMY_PREFIX, type Loadout, type Mods } from '../../contracts/game.ts';
 import type { PlayerInput } from './input.ts';
 import { MOVES, POUND, type MoveId } from './moves.ts';
 import { PLAYER as P } from './tuning.ts';
@@ -63,7 +63,7 @@ export class PlayerSim implements Hittable {
   combo = 0; // 1..3 while punching
   /** The punch reached its hit moment this tick / where it landed (the feature draws them, then clears). */
   punchFired = false;
-  readonly landed: { x: number; y: number; z: number }[] = [];
+  readonly landed: { x: number; y: number; z: number; crit: boolean; damage: number }[] = [];
   yaw = 0;
   grounded = false;
 
@@ -299,11 +299,13 @@ export class PlayerSim implements Hittable {
     if (input.dash && this.dashCooldown === 0 && (this.grounded || this.airDashes < maxAirDashes)) {
       return this.startDash(moving ? Math.atan2(input.moveX, input.moveZ) : this.yaw);
     }
+    // A tool on X (grappling hook): X uses it, anywhere.
+    if (input.heavy && this.weapon?.onX) return this.startSwing();
     // Moving or in the air: a move for the situation (see moves.ts).
     const pick = this.pickMove(input);
     if (pick) return this.startMove(pick);
-    if (input.heavy && this.heavyCooldown === 0 && (this.grounded || this.weapon)) return this.startHeavy();
-    if (input.attack && this.weapon) return this.startSwing();
+    if (input.heavy && this.heavyCooldown === 0 && (this.grounded || this.melee)) return this.startHeavy();
+    if (input.attack && this.melee) return this.startSwing();
     if (this.grounded && input.attack) return this.startPunch(1);
 
     const next: PlayerState = !this.grounded ? 'air' : !moving ? 'idle' : input.run ? 'run' : 'walk';
@@ -341,12 +343,46 @@ export class PlayerSim implements Hittable {
   private startSwing(): void {
     this.setState('swing');
     this.fired = false;
+    this.aim(this.weapon?.range ?? P.aimRange);
+  }
+
+  /**
+   * Auto-aim, the same for every attack: turn to the target closest to the line you face,
+   * up to the attack's range (enemies first). Returns the new facing if it turned.
+   */
+  private aim(range: number): number | null {
     const me = this.position();
-    const target = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange * 1.5, P.aimAngle, this.id);
-    if (target) {
-      const t = target.position();
-      this.yaw = Math.atan2(t.x - me.x, t.z - me.z);
-    }
+    const reach = Math.max(range, P.aimRange);
+    const t = this.sim.hits.closestToPath(me, this.yaw, reach, P.aimWidth, this.id, ENEMY_PREFIX);
+    if (!t) return null;
+    const q = t.position();
+    this.yaw = Math.atan2(q.x - me.x, q.z - me.z);
+    return this.yaw;
+  }
+
+  /** Land a bare-hands hit. Big brain (crit mod): sometimes double damage and extra knockback. */
+  private strike(target: Hittable, me: Vec3, damage: number, force: number, knockdown: boolean): void {
+    const crit = Math.random() < (this.mods.crit ?? 0);
+    const dmg = crit ? damage * 2 : damage;
+    const tp = target.position();
+    this.landed.push({ x: tp.x, y: tp.y, z: tp.z, crit, damage: dmg });
+    const dx = tp.x - me.x;
+    const dz = tp.z - me.z;
+    const d = Math.hypot(dx, dz) || 1;
+    target.onHit({
+      attackerId: this.id,
+      dirX: dx / d,
+      dirZ: dz / d,
+      force: crit ? force * 1.4 : force,
+      damage: dmg,
+      knockdown: knockdown || (crit && force >= 9),
+      crit,
+    });
+  }
+
+  /** The weapon used with C (null for bare hands or an X tool like the hook). */
+  private get melee(): Loadout['weapon'] {
+    return this.weapon && !this.weapon.onX ? this.weapon : null;
   }
 
   /** Which situational move C / X means right now (null = the normal punch / heavy / weapon). */
@@ -356,7 +392,7 @@ export class PlayerSim implements Hittable {
     if (heavy && this.heavyCooldown > 0) return null;
     // Ground pound works with any weapon; the rest are bare hands.
     if (heavy && !this.grounded && this.state !== 'dash') return 'groundPound';
-    if (this.weapon) return null;
+    if (this.melee) return null;
     if (this.state === 'dash') return heavy ? 'dashHeavy' : 'dashStrike';
     if (!this.grounded) return this.airSpun ? null : 'airSpin';
     if (this.state === 'run') return heavy ? 'runHeavy' : 'runStrike';
@@ -376,13 +412,9 @@ export class PlayerSim implements Hittable {
     if (this.diving) this.vx = this.vz = this.vy = 0;
     // Soft auto-aim for forward moves.
     if (m.reach > 0) {
-      const me = this.position();
-      const t = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange, P.aimAngle * 0.7, this.id);
-      if (t) {
-        const q = t.position();
-        const yaw = Math.atan2(q.x - me.x, q.z - me.z);
+      const yaw = this.aim(P.aimRange);
+      if (yaw !== null) {
         const speed = Math.hypot(this.vx, this.vz);
-        this.yaw = yaw;
         this.vx = Math.sin(yaw) * speed;
         this.vz = Math.cos(yaw) * speed;
       }
@@ -417,19 +449,7 @@ export class PlayerSim implements Hittable {
       const c = { x: me.x + Math.sin(this.yaw) * m.reach, y: me.y, z: me.z + Math.cos(this.yaw) * m.reach };
       for (const target of this.sim.hits.sphere(c, m.radius, this.hitThisSwing)) {
         this.hitThisSwing.add(target.id);
-        const tp = target.position();
-        this.landed.push({ x: tp.x, y: tp.y, z: tp.z });
-        const dx = tp.x - me.x;
-        const dz = tp.z - me.z;
-        const d = Math.hypot(dx, dz) || 1;
-        target.onHit({
-          attackerId: this.id,
-          dirX: dx / d,
-          dirZ: dz / d,
-          force: m.force,
-          damage: m.damage,
-          knockdown: m.knockdown ?? false,
-        });
+        this.strike(target, me, m.damage, m.force, m.knockdown ?? false);
       }
     }
     if (t >= m.duration) {
@@ -444,12 +464,7 @@ export class PlayerSim implements Hittable {
     this.fired = false;
     this.hitThisSwing.clear();
     this.hitThisSwing.add(this.id);
-    const me = this.position();
-    const target = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange * 1.3, P.aimAngle, this.id);
-    if (target) {
-      const t = target.position();
-      this.yaw = Math.atan2(t.x - me.x, t.z - me.z);
-    }
+    this.aim((this.melee?.range ?? P.aimRange) * 1.3);
   }
 
   private stepHeavy(dt: number): void {
@@ -461,31 +476,19 @@ export class PlayerSim implements Hittable {
     }
     if (!this.fired && t >= H.windup) {
       this.fired = this.heavyFired = true;
-      if (this.weapon) this.swingFired = true;
+      if (this.melee) this.swingFired = true;
       else {
         this.vx = Math.sin(this.yaw) * H.lunge;
         this.vz = Math.cos(this.yaw) * H.lunge;
       }
     }
     // Bare hands: a big slam in front of you.
-    if (!this.weapon && t >= H.windup && t <= H.activeTo) {
+    if (!this.melee && t >= H.windup && t <= H.activeTo) {
       const me = this.position();
       const center = { x: me.x + Math.sin(this.yaw) * H.reach, y: me.y, z: me.z + Math.cos(this.yaw) * H.reach };
       for (const target of this.sim.hits.sphere(center, H.hitRadius, this.hitThisSwing)) {
         this.hitThisSwing.add(target.id);
-        const tp = target.position();
-        this.landed.push({ x: tp.x, y: tp.y, z: tp.z });
-        const dx = tp.x - me.x;
-        const dz = tp.z - me.z;
-        const d = Math.hypot(dx, dz) || 1;
-        target.onHit({
-          attackerId: this.id,
-          dirX: dx / d,
-          dirZ: dz / d,
-          force: H.force,
-          damage: H.damage,
-          knockdown: true,
-        });
+        this.strike(target, me, H.damage, H.force, true);
       }
     }
     if (t >= H.duration) {
@@ -521,12 +524,7 @@ export class PlayerSim implements Hittable {
     this.hitThisSwing.add(this.id);
 
     // Soft auto-aim: turn toward the nearest target in front.
-    const me = this.position();
-    const target = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange, P.aimAngle, this.id);
-    if (target) {
-      const t = target.position();
-      this.yaw = Math.atan2(t.x - me.x, t.z - me.z);
-    }
+    this.aim(P.aimRange);
     this.vx = Math.sin(this.yaw) * P.punch.lunge;
     this.vz = Math.cos(this.yaw) * P.punch.lunge;
   }
@@ -548,19 +546,7 @@ export class PlayerSim implements Hittable {
       const center = { x: me.x + fx * P.punch.reach, y: me.y, z: me.z + fz * P.punch.reach };
       for (const target of this.sim.hits.sphere(center, P.punch.hitRadius, this.hitThisSwing)) {
         this.hitThisSwing.add(target.id);
-        const tp = target.position();
-        this.landed.push({ x: tp.x, y: tp.y, z: tp.z });
-        const dx = tp.x - me.x;
-        const dz = tp.z - me.z;
-        const d = Math.hypot(dx, dz) || 1;
-        target.onHit({
-          attackerId: this.id,
-          dirX: dx / d,
-          dirZ: dz / d,
-          force: P.punch.force[i],
-          damage: P.punch.damage[i],
-          knockdown: this.combo === 3,
-        });
+        this.strike(target, me, P.punch.damage[i], P.punch.force[i], this.combo === 3);
       }
     }
 
@@ -621,8 +607,20 @@ export class PlayerSim implements Hittable {
     else if (this.state === 'move' && this.diving) {
       /* the dive sets vy itself */
     } else this.fall(dt);
-    this.controller.computeColliderMovement(this.collider, { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt });
+    const want = { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt };
+    this.controller.computeColliderMovement(this.collider, want);
     const m = this.controller.computedMovement();
+    // Touching only the ground (no walls): keep the exact horizontal move. The controller's ground
+    // contact otherwise adds a tiny sideways nudge every step, and you drift on flat grass.
+    let wall = false;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const n = this.controller.computedCollision(i)?.normal1;
+      if (n && n.y < 0.95) wall = true;
+    }
+    if (!wall) {
+      m.x = want.x;
+      m.z = want.z;
+    }
     this.grounded = this.controller.computedGrounded();
     if (this.grounded && this.vy < 0) this.vy = 0;
     if (!this.grounded && this.vy > 0 && m.y < this.vy * dt * 0.5) this.vy = 0; // bonked a ceiling

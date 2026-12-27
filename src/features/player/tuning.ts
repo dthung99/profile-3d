@@ -53,7 +53,8 @@ export const PLAYER = {
 
   // Soft auto-aim
   aimRange: 3.5,
-  aimAngle: (70 * Math.PI) / 180,
+  /** Auto-aim: how far to either side of your line a target can be. */
+  aimWidth: 1.5,
 
   // Reactions
   hitstun: 0.35,

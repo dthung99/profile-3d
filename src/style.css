@@ -1292,6 +1292,29 @@ body.god-mode .hud-stats {
   pointer-events: none;
   z-index: 4;
 }
+/* Pop-up hit text (CRIT!). */
+.fx-texts {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+.fx-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: 900 18px var(--round);
+  color: #fff;
+  white-space: nowrap;
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+  will-change: transform, opacity;
+}
+.fx-text.big {
+  font-size: 26px;
+  letter-spacing: 0.5px;
+}
 /* God view: label next to the ring under the mouse. */
 .god-tip {
   position: fixed;
@@ -1346,10 +1369,24 @@ body.god-mode .hud-stats {
   border: 2px solid var(--ink);
 }
 .npc-bubble.alert {
-  padding: 0 10px;
+  padding: 0 9px;
   background: #ffd166;
+  border-radius: 50%;
+  translate: -50% calc(-100% - 4px);
+  animation: bang-pop 0.25s ease-out;
+}
+@keyframes bang-pop {
+  from {
+    scale: 0.3;
+  }
+  70% {
+    scale: 1.25;
+  }
 }
 .npc-bubble.alert::after {
+  bottom: -7px;
+  width: 9px;
+  height: 9px;
   background: #ffd166;
 }
 .bang {

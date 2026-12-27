@@ -53,7 +53,10 @@ export const npcsFeature: Feature = {
       npc.onDeath = () => {
         ctx.sfx.play(...SOUNDS.die);
         const p = npc.position();
-        ctx.bus.emit('loot.drop', { x: p.x, y: p.y, z: p.z, coins: def.coins });
+        const bonus = def.coins * Math.min(2, npc.crits);
+        ctx.bus.emit('loot.drop', { x: p.x, y: p.y, z: p.z, coins: def.coins + bonus });
+        if (bonus > 0)
+          ctx.bus.emit('fx.text', { x: p.x, y: p.y + 2.2, z: p.z, text: `+${bonus} 🪙 crit bonus`, color: '#ffe066' });
         if (def.brain === 'thief') ctx.hud.toast('💰 You caught the coin thief!');
         setTimeout(() => respawn(def), RESPAWN * 1000 * (def.brain === 'thief' ? 3 : 1));
       };
@@ -209,7 +212,8 @@ class Bubbles {
         continue;
       }
       const p: Vec3 = npc.position();
-      this.v.set(p.x, p.y - 0.85 + npc.def.height + 0.8, p.z); // above the head (and the friendly gem)
+      // Talk floats above the head (and the friendly gem); the attack "!" sits right on the head.
+      this.v.set(p.x, p.y - 0.85 + npc.def.height + (b.talk ? 0.8 : 0.1), p.z);
       Vector3.ProjectToRef(this.v, Matrix.IdentityReadOnly, m, vp, this.out);
       b.el.hidden = this.out.z < 0 || this.out.z > 1;
       b.el.style.transform = `translate(${this.out.x * sx}px, ${this.out.y * sy}px)`;

@@ -8,7 +8,7 @@ const HP = 3;
 
 /**
  * Floating tech logos as targets: smash one (once per game) for its badge and a few coins.
- * It shatters along with its stand. Graduation cap (xray mod): unbroken logos show through walls.
+ * It shatters along with its stand.
  */
 export function breakableLogos(ctx: GameContext, logos: { id: string; logo: RoomLogo }[]): void {
   const broken = new Set(ctx.save.get<string[]>(SAVE_KEY, []));
@@ -23,7 +23,6 @@ export function breakableLogos(ctx: GameContext, logos: { id: string; logo: Room
       ctx.save.set(SAVE_KEY, [...broken]);
       ctx.sim.hits.remove(id);
       alive.splice(alive.indexOf(t), 1);
-      setXray(t, false);
       const p = t.position();
       ctx.bus.emit('loot.drop', { x: p.x, y: 1, z: p.z, coins: 4 });
       ctx.bus.emit('badge.found', { id, name: logo.name });
@@ -36,13 +35,6 @@ export function breakableLogos(ctx: GameContext, logos: { id: string; logo: Room
     logos.map(({ id, logo }) => ({ id, name: logo.name })),
   );
 
-  const setXray = (t: LogoTarget, on: boolean) => {
-    for (const m of t.meshes) m.renderingGroupId = on ? 1 : 0;
-  };
-  ctx.state.watch('loadout', (l) => {
-    const on = (l.mods.xray ?? 0) > 0;
-    for (const t of alive) setXray(t, on);
-  });
   ctx.onFrame((_a, dt) => {
     for (const t of alive) t.update(dt);
   });

@@ -1,6 +1,7 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { RAPIER, type GameContext, type Hittable, type Vec3 } from '../../engine/index.ts';
+import { ENEMY_PREFIX } from '../../contracts/game.ts';
 import type { Attack } from './items.ts';
 import type { Looks } from './looks.ts';
 import type { Loot } from './loot.ts';
@@ -58,7 +59,7 @@ export class Weapons {
     switch (a.shape) {
       case 'single': {
         slash(a.range, 1.6);
-        const t = hits.nearestInFront(p, yaw, a.range, 1, me);
+        const t = hits.closestToPath(p, yaw, a.range, 1.5, me, ENEMY_PREFIX);
         if (t) this.hit(t, p, a.damage, 5);
         sfx.play(...(t ? SOUNDS.bonk : SOUNDS.swish));
         break;
@@ -79,7 +80,6 @@ export class Weapons {
       case 'circle': {
         slash(a.range, Math.PI * 2 - 0.01);
         for (const t of hits.sphere(p, a.range, new Set([me]))) this.hit(t, p, a.damage, a.force);
-        this.ctx.camera.shake(0.5);
         sfx.play(...SOUNDS.slam);
         break;
       }
@@ -143,7 +143,14 @@ export class Weapons {
       const targets = hits.sphere({ x: s.x, y: s.y, z: s.z }, 0.5, exclude);
       for (const t of targets) {
         s.hit.add(t.id);
-        this.hit(t, { x: s.x - s.dx, y: s.y, z: s.z - s.dz }, s.damage, 4);
+        this.hit(
+          t,
+          { x: s.x - s.dx, y: s.y, z: s.z - s.dz },
+          s.damage,
+          4,
+          undefined,
+          s.kind === 'zap' ? 0.5 : undefined,
+        );
       }
       if (targets.length && s.kind !== 'boomerang') {
         this.remove(i);
@@ -196,8 +203,28 @@ export class Weapons {
   private hook(p: Vec3, fx: number, fz: number, range: number, pull: number, damage: number): void {
     const me = this.ctx.actor.get();
     const meId = me?.id ?? 'me';
-    // An enemy or prop in front first, else a wall.
-    const t = this.ctx.sim.hits.nearestInFront(p, Math.atan2(fx, fz), range, 0.25, meId);
+    // An enemy or prop on your line first (the sim already turned you to it), else a wall.
+    const t = this.ctx.sim.hits.closestToPath(p, Math.atan2(fx, fz), range, 0.8, meId, ENEMY_PREFIX);
+    // A character (enemy or townsperson): yank it to you instead of zipping to it.
+    if (t && (t.id.startsWith(ENEMY_PREFIX) || t.id.startsWith('npc-'))) {
+      const q = t.position();
+      const dx = p.x - q.x;
+      const dz = p.z - q.z;
+      const d = Math.hypot(dx, dz) || 1;
+      // Knocked-back NPCs slide about 0.22 × speed before stopping: land ~1.3 m in front of you.
+      const speed = Math.min(60, Math.max(0, d - 1.3) / 0.22);
+      t.onHit({
+        attackerId: meId,
+        dirX: dx / d,
+        dirZ: dz / d,
+        force: speed,
+        damage: t.id.startsWith(ENEMY_PREFIX) ? damage : 0,
+        knockdown: false,
+      });
+      this.ctx.bus.emit('fx.impact', { x: q.x, y: q.y + 0.3, z: q.z, power: 1 });
+      this.ctx.sfx.play(...SOUNDS.hook);
+      return;
+    }
     let to: Vec3 | null = t?.position() ?? null;
     if (t) this.hit(t, p, damage, 2);
     if (!to) {
@@ -229,9 +256,28 @@ export class Weapons {
     this.ctx.sfx.play(...SOUNDS.hook);
   }
 
-  private hit(t: Hittable, from: Vec3, damage: number, force: number, stun?: number): void {
+  private hit(t: Hittable, from: Vec3, damage: number, force: number, stun?: number, power?: number): void {
     const q = t.position();
-    this.ctx.bus.emit('fx.impact', { x: q.x, y: q.y + 0.3, z: q.z, power: Math.min(2, 0.7 + damage / 4) });
+    // Big brain (crit mod): sometimes double damage.
+    const crit = damage > 0.05 && Math.random() < (this.ctx.state.get('loadout')?.mods.crit ?? 0);
+    if (crit) {
+      damage *= 2;
+      force *= 1.4;
+      this.ctx.bus.emit('fx.text', {
+        x: q.x,
+        y: q.y + 1.6,
+        z: q.z,
+        text: `CRIT! ${+damage.toFixed(1)}`,
+        color: '#ffd166',
+        big: true,
+      });
+    }
+    this.ctx.bus.emit('fx.impact', {
+      x: q.x,
+      y: q.y + 0.3,
+      z: q.z,
+      power: crit ? 2 : (power ?? Math.min(2, 0.7 + damage / 4)),
+    });
     const dx = q.x - from.x;
     const dz = q.z - from.z;
     const d = Math.hypot(dx, dz) || 1;
@@ -243,6 +289,7 @@ export class Weapons {
       damage,
       knockdown: force >= 12,
       stun,
+      crit,
     });
   }
 }

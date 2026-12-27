@@ -5,7 +5,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../engine/index.ts';
 import { buildHouse } from './houses.ts';
-import { Builder, rng, signMesh } from './kit.ts';
+import { Builder, rng, signMesh, type Smashable } from './kit.ts';
 import { STREET, toWorld, type CityLayout, type HouseLot } from './layout.ts';
 
 /** glTF models the street uses (CC0 / MIT, see public/models/CREDITS.md). */
@@ -28,6 +28,9 @@ export const ALL_CITY_MODELS: string[] = Object.values(CITY_MODELS).flat();
 
 /** Small deterministic random, so the town looks the same on every visit. */
 const FLOWERS = ['#ef476f', '#ffd166', '#f78c6b', '#ffffff', '#c77dff'];
+
+/** Where the zebra crossing runs across the road: halfway between the first two houses. */
+const CROSSWALK_Z = STREET.firstHouseZ + STREET.houseSpacingZ / 2;
 
 function buildGround(b: Builder, layout: CityLayout): { minZ: number; maxZ: number; halfX: number } {
   const halfX = STREET.houseOffsetX + STREET.house.depth + STREET.margin;
@@ -60,14 +63,14 @@ function buildGround(b: Builder, layout: CityLayout): { minZ: number; maxZ: numb
     }
   }
   for (let z = minZ + 2; z < maxZ - 2; z += 4) {
-    if (z > 1 && z < 6) continue; // crosswalk here
+    if (Math.abs(z - CROSSWALK_Z) < 2.5) continue; // crosswalk here
     const dash = b.box(`dash-${z}`, 0.15, 0.025, 1.8, '#f2e9e4', { cast: false });
     dash.position.set(0, 0.02, z);
   }
-  // Zebra crossing just past the plaza.
+  // Zebra crossing between the first two houses (clear of the plaza and the door paths).
   for (let x = -STREET.roadHalfWidth + 0.5; x < STREET.roadHalfWidth; x += 0.9) {
     const stripe = b.box(`zebra-${x}`, 0.5, 0.025, 2.6, '#f2e9e4', { cast: false });
-    stripe.position.set(x + 0.2, 0.021, 3.6);
+    stripe.position.set(x + 0.2, 0.021, CROSSWALK_Z);
   }
 
   // Plaza at the start: paved square with a border and joints.
@@ -102,51 +105,58 @@ function buildGround(b: Builder, layout: CityLayout): { minZ: number; maxZ: numb
 const BANNERS = ['#ef8354', '#3d5a80', '#2a9d8f', '#e9c46a'];
 
 function buildLamp(b: Builder, x: number, z: number, side: number, index: number, rand: () => number): void {
-  // KayKit streetlight; turned so the arm hangs over the road.
-  b.model(CITY_MODELS.streetlight, 'lamp', { x, z, height: 4.2, yaw: side > 0 ? Math.PI : 0 });
-  b.cylinderCollider(x, z, 3.6, 0.15);
-  const out = Math.sign(x); // away from the road
-  // Hanging flower basket on a bracket, on the lawn side of the post.
-  const bx = x + out * 0.42;
-  const bracket = b.box('lamp-bracket', 0.42, 0.05, 0.05, '#2b2d42', { cast: false });
-  bracket.position.set(x + out * 0.22, 3.0, z);
-  for (const dz of [-0.12, 0.12]) {
-    const chain = b.box('lamp-chain', 0.02, 0.28, 0.02, '#2b2d42', { cast: false });
-    chain.position.set(bx, 2.86, z + dz);
-  }
-  const basket = CreateCylinder(
-    'lamp-basket',
-    { diameterTop: 0.55, diameterBottom: 0.28, height: 0.28, tessellation: 10 },
-    b.scene,
+  b.smashable(
+    'lamp',
+    { x, z, radius: 0.45, height: 3.8, hp: 3 },
+    () => {
+      // KayKit streetlight; turned so the arm hangs over the road.
+      b.model(CITY_MODELS.streetlight, 'lamp', { x, z, height: 4.2, yaw: side > 0 ? Math.PI : 0 });
+      b.cylinderCollider(x, z, 3.6, 0.15);
+      const out = Math.sign(x); // away from the road
+      // Hanging flower basket on a bracket, on the lawn side of the post.
+      const bx = x + out * 0.42;
+      const bracket = b.box('lamp-bracket', 0.42, 0.05, 0.05, '#2b2d42', { cast: false });
+      bracket.position.set(x + out * 0.22, 3.0, z);
+      for (const dz of [-0.12, 0.12]) {
+        const chain = b.box('lamp-chain', 0.02, 0.28, 0.02, '#2b2d42', { cast: false });
+        chain.position.set(bx, 2.86, z + dz);
+      }
+      const basket = CreateCylinder(
+        'lamp-basket',
+        { diameterTop: 0.55, diameterBottom: 0.28, height: 0.28, tessellation: 10 },
+        b.scene,
+      );
+      b.finish(basket, '#8b5e3c');
+      basket.position.set(bx, 2.6, z);
+      const leaves = CreateIcoSphere('lamp-basket-leaves', { radius: 0.3, subdivisions: 1, flat: true }, b.scene);
+      b.finish(leaves, '#52b788');
+      leaves.position.set(bx, 2.78, z);
+      leaves.scaling.y = 0.7;
+      const flower = FLOWERS[index % FLOWERS.length]!;
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + rand();
+        const f = CreateSphere('lamp-flower', { diameter: 0.13, segments: 4 }, b.scene);
+        b.finish(f, flower, { cast: false });
+        f.position.set(bx + Math.cos(a) * 0.24, 2.8 + rand() * 0.12, z + Math.sin(a) * 0.24);
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + 0.4;
+        const vine = b.box('lamp-vine', 0.05, 0.35 + rand() * 0.2, 0.05, '#40916c', { cast: false });
+        vine.position.set(bx + Math.cos(a) * 0.24, 2.4, z + Math.sin(a) * 0.24);
+      }
+      // A colored banner on the road side, under the arm.
+      const color = BANNERS[index % BANNERS.length]!;
+      const rod = b.box('lamp-banner-rod', 0.5, 0.04, 0.04, '#2b2d42', { cast: false });
+      rod.position.set(x - out * 0.27, 3.75, z);
+      const banner = b.box('lamp-banner', 0.42, 0.85, 0.03, color, { cast: false });
+      banner.position.set(x - out * 0.3, 3.3, z);
+      banner.rotation.y = Math.PI / 2;
+      const stripe = b.box('lamp-banner-stripe', 0.42, 0.1, 0.04, '#fdfcf7', { cast: false });
+      stripe.position.set(x - out * 0.3, 3.15, z);
+      stripe.rotation.y = Math.PI / 2;
+    },
+    ['#2b2d42', '#52b788', BANNERS[index % BANNERS.length]!],
   );
-  b.finish(basket, '#8b5e3c');
-  basket.position.set(bx, 2.6, z);
-  const leaves = CreateIcoSphere('lamp-basket-leaves', { radius: 0.3, subdivisions: 1, flat: true }, b.scene);
-  b.finish(leaves, '#52b788');
-  leaves.position.set(bx, 2.78, z);
-  leaves.scaling.y = 0.7;
-  const flower = FLOWERS[index % FLOWERS.length]!;
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2 + rand();
-    const f = CreateSphere('lamp-flower', { diameter: 0.13, segments: 4 }, b.scene);
-    b.finish(f, flower, { cast: false });
-    f.position.set(bx + Math.cos(a) * 0.24, 2.8 + rand() * 0.12, z + Math.sin(a) * 0.24);
-  }
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + 0.4;
-    const vine = b.box('lamp-vine', 0.05, 0.35 + rand() * 0.2, 0.05, '#40916c', { cast: false });
-    vine.position.set(bx + Math.cos(a) * 0.24, 2.4, z + Math.sin(a) * 0.24);
-  }
-  // A colored banner on the road side, under the arm.
-  const color = BANNERS[index % BANNERS.length]!;
-  const rod = b.box('lamp-banner-rod', 0.5, 0.04, 0.04, '#2b2d42', { cast: false });
-  rod.position.set(x - out * 0.27, 3.75, z);
-  const banner = b.box('lamp-banner', 0.42, 0.85, 0.03, color, { cast: false });
-  banner.position.set(x - out * 0.3, 3.3, z);
-  banner.rotation.y = Math.PI / 2;
-  const stripe = b.box('lamp-banner-stripe', 0.42, 0.1, 0.04, '#fdfcf7', { cast: false });
-  stripe.position.set(x - out * 0.3, 3.15, z);
-  stripe.rotation.y = Math.PI / 2;
 }
 
 /** Leaf colors for the round trees: [main, accent]. */
@@ -176,37 +186,47 @@ function buildRoundTree(
   y = 0,
 ): void {
   const s = scale * (0.85 + rand() * 0.3);
-  const [main, accent] = LEAVES[leaves];
-  const trunk = CreateCylinder(
-    'tree-trunk',
-    { diameterTop: 0.16 * s, diameterBottom: 0.3 * s, height: 1.7 * s, tessellation: 6 },
-    b.scene,
-  );
-  b.finish(trunk, '#7a5236');
-  trunk.position.set(x, y + 0.85 * s, z);
-  const crown: [number, number, number, number, string][] = [
-    [0, 2.35, 0, 1.0, main],
-    [0.65, 2.05, 0.25, 0.65, accent],
-    [-0.55, 2.1, -0.35, 0.7, accent],
-    [0.15, 2.0, -0.65, 0.6, main],
-    [-0.1, 2.95, 0.15, 0.6, main],
-  ];
-  const turn = rand() * Math.PI * 2;
-  for (const [cx, cy, cz, r, color] of crown) {
-    const ball = CreateIcoSphere('tree-crown', { radius: r * s, subdivisions: 1, flat: true }, b.scene);
-    b.finish(ball, color);
-    const c = Math.cos(turn);
-    const sn = Math.sin(turn);
-    ball.position.set(x + (cx * c - cz * sn) * s, y + cy * s, z + (cx * sn + cz * c) * s);
-    ball.rotation.set(rand(), rand() * 6.28, rand());
-  }
-  b.cylinderCollider(x, z, 2 * s, 0.18 * s);
+  b.smashable('tree', { x, z, y, radius: 0.9 * s, height: 3.2 * s, hp: 3 }, () => {
+    const [main, accent] = LEAVES[leaves];
+    const trunk = CreateCylinder(
+      'tree-trunk',
+      { diameterTop: 0.16 * s, diameterBottom: 0.3 * s, height: 1.7 * s, tessellation: 6 },
+      b.scene,
+    );
+    b.finish(trunk, '#7a5236');
+    trunk.position.set(x, y + 0.85 * s, z);
+    const crown: [number, number, number, number, string][] = [
+      [0, 2.35, 0, 1.0, main],
+      [0.65, 2.05, 0.25, 0.65, accent],
+      [-0.55, 2.1, -0.35, 0.7, accent],
+      [0.15, 2.0, -0.65, 0.6, main],
+      [-0.1, 2.95, 0.15, 0.6, main],
+    ];
+    const turn = rand() * Math.PI * 2;
+    for (const [cx, cy, cz, r, color] of crown) {
+      const ball = CreateIcoSphere('tree-crown', { radius: r * s, subdivisions: 1, flat: true }, b.scene);
+      b.finish(ball, color);
+      const c = Math.cos(turn);
+      const sn = Math.sin(turn);
+      ball.position.set(x + (cx * c - cz * sn) * s, y + cy * s, z + (cx * sn + cz * c) * s);
+      ball.rotation.set(rand(), rand() * 6.28, rand());
+    }
+    b.cylinderCollider(x, z, 2 * s, 0.18 * s);
+  });
 }
 
 /** Pine (Kenney model): kept for the forest edge. */
 function buildPine(b: Builder, x: number, z: number, scale: number, rand: () => number): void {
-  b.model(CITY_MODELS.tree, 'tree', { x, z, height: 4.6 * scale * (0.85 + rand() * 0.3), yaw: rand() * 6.28 });
-  b.cylinderCollider(x, z, 2 * scale, 0.3 * scale);
+  const h = 4.6 * scale * (0.85 + rand() * 0.3);
+  b.smashable(
+    'pine',
+    { x, z, radius: 0.8 * scale, height: h * 0.8, hp: 3 },
+    () => {
+      b.model(CITY_MODELS.tree, 'tree', { x, z, height: h, yaw: rand() * 6.28 });
+      b.cylinderCollider(x, z, 2 * scale, 0.3 * scale);
+    },
+    ['#2d6a4f', '#40916c', '#6b4f3a'],
+  );
 }
 
 /** Street tree in a square planting bed with a stone edge. */
@@ -231,8 +251,15 @@ function buildStreetTree(b: Builder, x: number, z: number, leaves: Leaves, rand:
 }
 
 function buildCar(b: Builder, path: string, x: number, z: number, yaw: number): void {
-  b.model(path, 'car', { x, z, depth: 4.2, yaw });
-  b.boxCollider(x, 0.8, z, 1.0, 0.8, 2.1, yaw);
+  b.smashable(
+    'car',
+    { x, z, radius: 1.5, height: 1.5, hp: 6, coins: 3 },
+    () => {
+      b.model(path, 'car', { x, z, depth: 4.2, yaw });
+      b.boxCollider(x, 0.8, z, 1.0, 0.8, 2.1, yaw);
+    },
+    ['#5c677d', '#2b2d42', '#adb5bd', '#ffd166'],
+  );
 }
 
 function buildWelcomeSign(b: Builder, layout: CityLayout, name: string, title: string): { x: number; z: number } {
@@ -282,6 +309,8 @@ export interface BuiltCity {
   /** Clouds (hide them indoors). */
   sky: TransformNode;
   clouds: TransformNode[];
+  /** Trees, lamps, cars… that can be smashed (see scenery.ts). */
+  smashables: Smashable[];
 }
 
 export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name: string; title: string }): BuiltCity {
@@ -316,6 +345,7 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     const x = side * (STREET.sidewalkHalfWidth - 0.85);
     const blocked: number[] = [];
     for (let z = 0; z < layout.endZ; z += STREET.houseSpacingZ) blocked.push(z + (side > 0 ? 5 : 0)); // lamps
+    blocked.push(CROSSWALK_Z - 1, CROSSWALK_Z + 1); // keep the crossing's ends open
     if (side > 0) for (let z = 8; z < layout.endZ; z += STREET.houseSpacingZ * 2) blocked.push(z); // benches
     let last = -99;
     for (let z = 6; z < layout.endZ - 1; z += 0.5) {
@@ -336,12 +366,13 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
       rand,
     );
     // Fire hydrant on the sidewalk in front of each house.
-    b.model(CITY_MODELS.hydrant, `${lot.id}-hydrant`, {
-      x: lot.side * (STREET.roadHalfWidth + 0.6),
-      z: lot.z - 2.5,
-      height: 0.8,
-      yaw: lot.yaw,
-    });
+    const hx = lot.side * (STREET.roadHalfWidth + 0.6);
+    b.smashable(
+      'hydrant',
+      { x: hx, z: lot.z - 2.5, radius: 0.35, height: 0.8 },
+      () => b.model(CITY_MODELS.hydrant, `${lot.id}-hydrant`, { x: hx, z: lot.z - 2.5, height: 0.8, yaw: lot.yaw }),
+      ['#e63946', '#c1121f'],
+    );
   }
   for (const [tx, tz] of [
     [-7, -8],
@@ -366,20 +397,22 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     [6.6, -6.6],
     [6.6, 2.6],
   ] as const) {
-    const rim = CreateCylinder('planter', { height: 0.5, diameter: 2, tessellation: 20 }, b.scene);
-    b.finish(rim, '#a39e93');
-    rim.position.set(px, 0.25, pz);
-    const soil = CreateCylinder('planter-soil', { height: 0.04, diameter: 1.75, tessellation: 20 }, b.scene);
-    b.finish(soil, '#6b4f3a', { cast: false });
-    soil.position.set(px, 0.5, pz);
-    b.cylinderCollider(px, pz, 0.5, 1);
-    buildRoundTree(b, px, pz, 0.7, 'cherry', rand, 0.5);
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      const f = CreateSphere('planter-flower', { diameter: 0.2, segments: 4 }, b.scene);
-      b.finish(f, FLOWERS[k % FLOWERS.length]!, { cast: false });
-      f.position.set(px + Math.cos(a) * 0.7, 0.6, pz + Math.sin(a) * 0.7);
-    }
+    b.smashable('planter', { x: px, z: pz, radius: 1.1, height: 2.6, hp: 4, coins: 2 }, () => {
+      const rim = CreateCylinder('planter', { height: 0.5, diameter: 2, tessellation: 20 }, b.scene);
+      b.finish(rim, '#a39e93');
+      rim.position.set(px, 0.25, pz);
+      const soil = CreateCylinder('planter-soil', { height: 0.04, diameter: 1.75, tessellation: 20 }, b.scene);
+      b.finish(soil, '#6b4f3a', { cast: false });
+      soil.position.set(px, 0.5, pz);
+      b.cylinderCollider(px, pz, 0.5, 1);
+      buildRoundTree(b, px, pz, 0.7, 'cherry', rand, 0.5);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const f = CreateSphere('planter-flower', { diameter: 0.2, segments: 4 }, b.scene);
+        b.finish(f, FLOWERS[k % FLOWERS.length]!, { cast: false });
+        f.position.set(px + Math.cos(a) * 0.7, 0.6, pz + Math.sin(a) * 0.7);
+      }
+    });
   }
 
   // Grass tufts on the lawns (no shadows: many and tiny).
@@ -405,37 +438,46 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     const p = lawnSpot();
     if (!p) continue;
     const color = FLOWERS[i % FLOWERS.length]!;
-    for (let k = 0; k < 7; k++) {
-      const a = rand() * 6.28;
-      const r = rand() * 0.9;
-      const fx = p.x + Math.cos(a) * r;
-      const fz = p.z + Math.sin(a) * r;
-      const stem = b.box('flower-stem', 0.05, 0.35, 0.05, '#40916c', { cast: false });
-      stem.position.set(fx, 0.17, fz);
-      const head = CreateSphere('flower-head', { diameter: 0.2, segments: 4 }, b.scene);
-      b.finish(head, color, { cast: false });
-      head.position.set(fx, 0.38, fz);
-    }
+    b.smashable('flowers', { ...p, radius: 0.9, height: 0.45, hp: 1, coins: 0 }, () => {
+      for (let k = 0; k < 7; k++) {
+        const a = rand() * 6.28;
+        const r = rand() * 0.9;
+        const fx = p.x + Math.cos(a) * r;
+        const fz = p.z + Math.sin(a) * r;
+        const stem = b.box('flower-stem', 0.05, 0.35, 0.05, '#40916c', { cast: false });
+        stem.position.set(fx, 0.17, fz);
+        const head = CreateSphere('flower-head', { diameter: 0.2, segments: 4 }, b.scene);
+        b.finish(head, color, { cast: false });
+        head.position.set(fx, 0.38, fz);
+      }
+    });
   }
   for (let i = 0; i < 16; i++) {
     const p = lawnSpot();
     if (!p) continue;
     // Every other clump is in bloom.
     const bloom = i % 2 === 0 ? FLOWERS[(i / 2) % FLOWERS.length]! : null;
-    for (let k = 0; k < 3; k++) {
-      const bx = p.x + (rand() - 0.5) * 1.6;
-      const bz = p.z + (rand() - 0.5) * 1.6;
-      const h = 0.7 + rand() * 0.5;
-      b.model(CITY_MODELS.bush, 'lawn-bush', { x: bx, z: bz, height: h, yaw: rand() * 6.28 });
-      if (!bloom) continue;
-      for (let f = 0; f < 6; f++) {
-        const a = rand() * 6.28;
-        const r = rand() * 0.35 * h;
-        const dot = CreateSphere('bush-flower', { diameter: 0.12, segments: 4 }, b.scene);
-        b.finish(dot, bloom, { cast: false });
-        dot.position.set(bx + Math.cos(a) * r, h * (0.75 + rand() * 0.2), bz + Math.sin(a) * r);
-      }
-    }
+    b.smashable(
+      'bushes',
+      { ...p, radius: 1.3, height: 1.1 },
+      () => {
+        for (let k = 0; k < 3; k++) {
+          const bx = p.x + (rand() - 0.5) * 1.6;
+          const bz = p.z + (rand() - 0.5) * 1.6;
+          const h = 0.7 + rand() * 0.5;
+          b.model(CITY_MODELS.bush, 'lawn-bush', { x: bx, z: bz, height: h, yaw: rand() * 6.28 });
+          if (!bloom) continue;
+          for (let f = 0; f < 6; f++) {
+            const a = rand() * 6.28;
+            const r = rand() * 0.35 * h;
+            const dot = CreateSphere('bush-flower', { diameter: 0.12, segments: 4 }, b.scene);
+            b.finish(dot, bloom, { cast: false });
+            dot.position.set(bx + Math.cos(a) * r, h * (0.75 + rand() * 0.2), bz + Math.sin(a) * r);
+          }
+        }
+      },
+      ['#52b788', '#40916c'],
+    );
   }
 
   // Clouds drift slowly over the town.
@@ -455,5 +497,5 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
   }
 
   b.mergeStatic();
-  return { doors, welcome, spinners: b.spinners, sky, clouds };
+  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables };
 }

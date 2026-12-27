@@ -715,6 +715,26 @@ function library(l: Lot): { height: number; sign: SignSpot } {
 const STYLES: Record<Style, (l: Lot) => { height: number; sign: SignSpot }> = { studio, brick, workshop, library };
 
 /** Builds one house on its lot and returns where its door trigger goes. */
+/** A smashable bush in front of a house (house-local x, z). */
+function yardBush(
+  b: Builder,
+  lot: HouseLot,
+  x: number,
+  z: number,
+  height: number,
+  yaw: number,
+  model: string,
+  parent: TransformNode,
+): void {
+  const w = toWorld(lot, x, z);
+  b.smashable(
+    'yard-bush',
+    { x: w.x, z: w.z, radius: 0.6, height },
+    () => b.model(model, `${lot.id}-bush-${x}`, { parent, x, z, height, yaw }),
+    ['#52b788', '#40916c'],
+  );
+}
+
 export function buildHouse(
   b: Builder,
   lot: HouseLot,
@@ -768,22 +788,9 @@ export function buildHouse(
   if (style !== 'library') {
     box(l, 'step', root, [2.4, 0.25, 1], [0, 0.125, front + 0.5], '#a39e93', false);
     for (const bx of style === 'studio' ? [-4.6, 4.6] : [-1.8, 1.8, -4.4, 4.4])
-      b.model(bushModel, `${lot.id}-bush-${bx}`, {
-        parent: root,
-        x: bx,
-        z: front + 0.55,
-        height: 0.9 + l.rand() * 0.3,
-        yaw: l.rand() * 6.28,
-      });
+      yardBush(b, lot, bx, front + 0.55, 0.9 + l.rand() * 0.3, l.rand() * 6.28, bushModel, root);
   } else {
-    for (const bx of [-5, 5])
-      b.model(bushModel, `${lot.id}-bush-${bx}`, {
-        parent: root,
-        x: bx,
-        z: front + 0.6,
-        height: 1.1,
-        yaw: l.rand() * 6.28,
-      });
+    for (const bx of [-5, 5]) yardBush(b, lot, bx, front + 0.6, 1.1, l.rand() * 6.28, bushModel, root);
   }
 
   const marker = CreatePolyhedron(`${lot.id}-marker`, { type: 1, size: 0.18 }, b.scene);

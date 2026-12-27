@@ -1,6 +1,6 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateRibbon } from '@babylonjs/core/Meshes/Builders/ribbonBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
@@ -13,6 +13,7 @@ const SLASH_LIFE = 0.2;
 const IMPACT_LIFE = 0.16;
 const SPARK_LIFE = 0.35;
 const SPARKS = 7;
+const TEXT_LIFE = 0.9;
 
 interface Live {
   mesh: Mesh;
@@ -23,7 +24,7 @@ interface Live {
 
 /**
  * Hit feedback anyone can ask for on the bus: 'fx.slash' draws a fading crescent where a swing
- * reaches, 'fx.impact' a flash and sparks where a hit lands (plus a little camera shake).
+ * reaches, 'fx.impact' a flash and sparks where a hit lands.
  */
 export const fxFeature: Feature = {
   name: 'fx',
@@ -133,10 +134,50 @@ export const fxFeature: Feature = {
           },
         });
       }
-      ctx.camera.shake(0.06 + 0.06 * p);
+    });
+
+    // Pop-up text (HTML, projected each frame).
+    const layer = document.createElement('div');
+    layer.className = 'fx-texts';
+    document.body.appendChild(layer);
+    const texts: { el: HTMLDivElement; pos: Vector3; t: number }[] = [];
+    const out = new Vector3();
+    ctx.bus.on('fx.text', ({ x, y, z, text, color, big }) => {
+      const el = document.createElement('div');
+      el.className = big ? 'fx-text big' : 'fx-text';
+      el.textContent = text;
+      if (color) el.style.color = color;
+      layer.appendChild(el);
+      texts.push({ el, pos: new Vector3(x + (Math.random() - 0.5) * 0.4, y, z), t: 0 });
     });
 
     ctx.onFrame((_a, dt) => {
+      if (texts.length) {
+        const { engine, camera } = ctx;
+        const w = engine.getRenderWidth();
+        const h = engine.getRenderHeight();
+        const vp = camera.camera.viewport.toGlobal(w, h);
+        const m = scene.getTransformMatrix();
+        const sx = layer.clientWidth / w;
+        const sy = layer.clientHeight / h;
+        for (let i = texts.length - 1; i >= 0; i--) {
+          const p = texts[i]!;
+          p.t += dt;
+          p.pos.y += dt * 1.2;
+          const k = p.t / TEXT_LIFE;
+          if (k >= 1) {
+            p.el.remove();
+            texts.splice(i, 1);
+            continue;
+          }
+          Vector3.ProjectToRef(p.pos, Matrix.IdentityReadOnly, m, vp, out);
+          const hidden = out.z < 0 || out.z > 1;
+          p.el.style.display = hidden ? 'none' : '';
+          const pop = k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - Math.min(0.2, (k - 0.15) * 0.5);
+          p.el.style.transform = `translate(${out.x * sx}px, ${out.y * sy}px) translate(-50%, -50%) scale(${pop.toFixed(3)})`;
+          p.el.style.opacity = String(k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1);
+        }
+      }
       for (let i = live.length - 1; i >= 0; i--) {
         const l = live[i]!;
         l.t += dt;

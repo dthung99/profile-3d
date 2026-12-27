@@ -102,7 +102,6 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         if (s.state === 'heavy' && lastState !== 'heavy') ctx.sfx.play(...SOUNDS.charge);
         if (s.heavyFired) {
           s.heavyFired = false;
-          ctx.camera.shake(0.35);
           if (!s.weapon) {
             const pos = s.position();
             const H = P.heavy;
@@ -145,10 +144,8 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
           });
           if (ground) {
             ctx.bus.emit('fx.impact', { x: pos.x, y: pos.y - 0.6, z: pos.z, power: 2 });
-            ctx.camera.shake(0.55);
             ctx.sfx.play(...SOUNDS.slam);
           } else {
-            if (m.heavy) ctx.camera.shake(0.3);
             ctx.sfx.play(...(m.heavy ? SOUNDS.charge : SOUNDS.swing));
           }
           movePower = m.power;
@@ -157,8 +154,22 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         lastState = s.state;
         if (s.landed.length) {
           const power = s.state === 'move' ? movePower : s.state === 'heavy' ? 2 : s.combo === 3 ? 1.6 : 1;
-          for (const h of s.landed) ctx.bus.emit('fx.impact', { ...h, y: h.y + 0.3, power });
-          ctx.sfx.play(...(s.state === 'heavy' || power >= 1.6 ? SOUNDS.smack : SOUNDS.thwack));
+          let crit = false;
+          for (const h of s.landed) {
+            ctx.bus.emit('fx.impact', { x: h.x, y: h.y + 0.3, z: h.z, power: h.crit ? 2 : power });
+            if (h.crit) {
+              crit = true;
+              ctx.bus.emit('fx.text', {
+                x: h.x,
+                y: h.y + 1.6,
+                z: h.z,
+                text: `CRIT! ${h.damage}`,
+                color: '#ffd166',
+                big: true,
+              });
+            }
+          }
+          ctx.sfx.play(...(crit ? SOUNDS.crit : s.state === 'heavy' || power >= 1.6 ? SOUNDS.smack : SOUNDS.thwack));
           s.landed.length = 0;
         }
         if (s.shieldPopped) {
@@ -168,7 +179,10 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         }
         const shield = s.shieldReady;
         if (s.hp !== lastHp || s.maxHp !== lastMax || shield !== lastShield) {
-          if (s.hp < lastHp && s.hp > 0) ctx.sfx.play(...SOUNDS.hurt);
+          if (s.hp < lastHp && s.hp > 0) {
+            ctx.sfx.play(...SOUNDS.hurt);
+            ctx.camera.shake(0.25); // only when you get hurt, never when you hit
+          }
           lastHp = s.hp;
           lastMax = s.maxHp;
           lastShield = shield;

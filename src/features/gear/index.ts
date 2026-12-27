@@ -3,7 +3,7 @@ import type { Feature, Vec3 } from '../../engine/index.ts';
 import type { Slot } from '../../contracts/game.ts';
 import { Companion } from './companions.ts';
 import { chip, FAMILIES, familyOf, FAMILY_ORDER } from './families.ts';
-import { ITEM_BY_ID, heavyOf, STARTER_COINS } from './items.ts';
+import { ITEMS, ITEM_BY_ID, heavyOf, STARTER_COINS } from './items.ts';
 import { Looks, WEAPON_MODELS } from './looks.ts';
 import { Loot } from './loot.ts';
 import { ShopUi } from './shop.ts';
@@ -33,6 +33,11 @@ export const gearFeature: Feature = {
   async setup(ctx) {
     await ctx.models.load(...Object.values(WEAPON_MODELS), SHOPKEEPER_MODEL);
     const wallet = new Wallet(ctx.save);
+    // Dev only: http://localhost:…/?all unlocks every item for testing (stripped from the build).
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('all')) {
+      wallet.unlockAll(ITEMS);
+      setTimeout(() => ctx.hud.toast('🧪 Dev: every item unlocked', 2500), 1500);
+    }
     const looks = new Looks(ctx.scene, ctx.models);
     const loot = new Loot(ctx.scene);
     let fraction = 0;
@@ -139,7 +144,7 @@ export const gearFeature: Feature = {
       const id = ctx.state.get('loadout')?.weapon?.id;
       const swing = id ? ITEM_BY_ID.get(id)?.swing : undefined;
       if (!swing) return;
-      const attack = heavy ? (swing.heavy ?? heavyOf(swing.attack)) : swing.attack;
+      const attack = heavy && !swing.onX ? (swing.heavy ?? heavyOf(swing.attack)) : swing.attack;
       weapons.fire(attack, { x, y, z }, yaw, heavy);
     });
 

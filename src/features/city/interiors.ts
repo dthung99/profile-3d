@@ -95,6 +95,8 @@ export interface BuiltInterior {
   props: { tag: string; x: number; z: number; yaw: number }[];
   /** Breakable tech logos in this house (all its rooms). */
   logos: RoomLogo[];
+  /** An emoji for what's inside (god view list). */
+  icon: string;
   /** Floor areas (world) and their light: the city lights whichever the camera is in. */
   zones: {
     x: number;
@@ -269,6 +271,12 @@ class Room {
     return { node, colliders };
   }
 
+  /** Furniture you can smash (room-local x, z): everything `build` makes breaks together. */
+  smash(name: string, x: number, z: number, radius: number, height: number, build: () => void): void {
+    if (this.target) return build(); // part of a logo's stand: breaks with the logo instead
+    this.b.smashable(`${this.root.name}-${name}`, { x: this.ox + x, z: this.oz + z, radius, height }, build);
+  }
+
   rand(): number {
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
@@ -356,6 +364,35 @@ class Room {
     z: number,
     opts: SpawnOptions & { solid?: boolean; wall?: 'back' | 'left' | 'right' } = {},
   ): void {
+    // Free-standing furniture can be smashed; wall pieces and flat rugs (no shadow) can't.
+    if (!opts.wall && opts.shadow !== false && !this.target) {
+      const g = this.b.smashable(
+        `${this.root.name}-furniture`,
+        { x: this.ox + x, z: this.oz + z, radius: 0.5, height: 1 },
+        () => this.place(path, x, z, opts),
+      );
+      if (g) {
+        // Fit the hit shape to the model.
+        const size = this.b.models.size(path);
+        const node = g.nodes[0]?.getChildren()[0] as TransformNode | undefined;
+        const k = node?.scaling ?? { x: 1, y: 1, z: 1 };
+        const h = size.y * k.y;
+        g.radius = Math.max(0.3, (Math.max(size.x * k.x, size.z * k.z) / 2) * 0.9);
+        g.halfHeight = h / 2;
+        g.y = (opts.y ?? 0) + h / 2;
+        g.hp = h > 1.4 || g.radius > 1 ? 3 : 2;
+      }
+      return;
+    }
+    this.place(path, x, z, opts);
+  }
+
+  private place(
+    path: string,
+    x: number,
+    z: number,
+    opts: SpawnOptions & { solid?: boolean; wall?: 'back' | 'left' | 'right' },
+  ): void {
     const parent = opts.wall ? this.wallGroup(opts.wall) : this.into;
     const { root } = this.b.model(path, `${path}-${x}-${z}`, { ...opts, parent, x, z });
     if (opts.solid) {
@@ -381,16 +418,23 @@ class Room {
 }
 
 function plant(room: Room, x: number, z: number): void {
-  room.model(room.rand() < 0.5 ? FURNITURE.cactusA : FURNITURE.cactusB, x, z, { height: 1.2, yaw: room.rand() * 6.28 });
-  room.b.cylinderCollider(room.ox + x, room.oz + z, 1.2, 0.4);
+  room.smash('plant', x, z, 0.45, 1.2, () => {
+    room.model(room.rand() < 0.5 ? FURNITURE.cactusA : FURNITURE.cactusB, x, z, {
+      height: 1.2,
+      yaw: room.rand() * 6.28,
+    });
+    room.b.cylinderCollider(room.ox + x, room.oz + z, 1.2, 0.4);
+  });
 }
 
 /** Cozy corner: rug, couch facing the room, coffee table, armchair, standing lamp. `facing` = +1 couch faces -z. */
 function lounge(room: Room, x: number, z: number, rug = FURNITURE.rug): void {
   room.model(rug, x, z - 1, { width: 5.2, shadow: false });
   room.model(FURNITURE.couch, x, z + 0.6, { width: 3.2, yaw: Math.PI, solid: true });
-  room.model(FURNITURE.tableLow, x, z - 1.2, { width: 1.8, solid: true });
-  room.model(FURNITURE.books, x - 0.4, z - 1.2, { y: 0.38, width: 0.5, yaw: 0.3 });
+  room.smash('coffee-table', x, z - 1.2, 0.9, 0.5, () => {
+    room.model(FURNITURE.tableLow, x, z - 1.2, { width: 1.8, solid: true });
+    room.model(FURNITURE.books, x - 0.4, z - 1.2, { y: 0.38, width: 0.5, yaw: 0.3 });
+  });
   room.model(FURNITURE.armchair, x + (x < 0 ? 2.9 : -2.9), z - 1.2, {
     width: 1.4,
     yaw: x < 0 ? -Math.PI / 2 : Math.PI / 2,
@@ -415,10 +459,12 @@ function wallWindow(room: Room, wall: 'left' | 'right', z: number): void {
 
 /** Desk with a monitor; `yaw` turns the whole thing. */
 function deskWithMonitor(room: Room, x: number, z: number, screen = '#48cae4'): void {
-  room.box('desk', x, 0.72, z, 1.6, 0.06, 0.8, '#ddb892', { solid: false });
-  room.box('desk-legs', x, 0, z, 1.5, 0.72, 0.7, '#7f5539', { solid: true });
-  room.box('monitor', x, 0.78, z + 0.15, 0.7, 0.45, 0.05, '#212529');
-  room.box('monitor-screen', x, 0.81, z + 0.12, 0.62, 0.38, 0.01, screen);
+  room.smash('desk', x, z, 0.8, 1.25, () => {
+    room.box('desk', x, 0.72, z, 1.6, 0.06, 0.8, '#ddb892', { solid: false });
+    room.box('desk-legs', x, 0, z, 1.5, 0.72, 0.7, '#7f5539', { solid: true });
+    room.box('monitor', x, 0.78, z + 0.15, 0.7, 0.45, 0.05, '#212529');
+    room.box('monitor-screen', x, 0.81, z + 0.12, 0.62, 0.38, 0.01, screen);
+  });
   room.model(FURNITURE.chair, x, z - 0.8, { height: 1.05, yaw: 0 });
 }
 
@@ -913,14 +959,26 @@ function lab(room: Room, e: Experience, color: string, leds: Mesh[]): Exhibit[] 
   // Server racks along the right wall, with blinking lights.
   for (let i = 0; i < 6; i++) {
     const z = -4.5 + i * 1.6;
-    room.box('rack', HW - 1.1, 0, z, 1.1, 2.3, 1.2, '#14213d', { solid: true });
-    for (let r = 0; r < 5; r++) {
-      const led = room.box('led', HW - 1.67, 0.4 + r * 0.38, z - 0.3 + room.rand() * 0.6, 0.02, 0.05, 0.12, '#38b000', {
-        cast: false,
-      });
-      led.material = room.b.mat('#38b000', true);
-      leds.push(led);
-    }
+    room.smash('rack', HW - 1.1, z, 0.7, 2.3, () => {
+      room.box('rack', HW - 1.1, 0, z, 1.1, 2.3, 1.2, '#14213d', { solid: true });
+      for (let r = 0; r < 5; r++) {
+        const led = room.box(
+          'led',
+          HW - 1.67,
+          0.4 + r * 0.38,
+          z - 0.3 + room.rand() * 0.6,
+          0.02,
+          0.05,
+          0.12,
+          '#38b000',
+          {
+            cast: false,
+          },
+        );
+        led.material = room.b.mat('#38b000', true);
+        leds.push(led);
+      }
+    });
   }
   room.box('cable-tray', HW - 1.1, 2.6, 0, 1.2, 0.08, 10, '#adb5bd', { cast: false });
   plant(room, -HW + 0.8, -HD + 1.2);
@@ -941,13 +999,15 @@ function research(room: Room, e: Experience, color: string): Exhibit[] {
   // Shelves of flasks and binders on the right wall.
   for (let i = 0; i < 3; i++) {
     const z = 1 + i * 2.4;
-    room.box('shelf', HW - 0.4, 0, z, 0.6, 2.2, 2, '#adb5bd', { solid: true });
-    for (let row = 0; row < 3; row++) {
-      for (let k = 0; k < 5; k++) {
-        const c = ['#80ffdb', '#ffafcc', '#ffd166', '#a2d2ff'][(i + row + k) % 4]!;
-        room.cylinder('flask', HW - 0.45, 0.25 + row * 0.7, z - 0.8 + k * 0.4, 0.26, 0.08, 0.18, c);
+    room.smash('flask-shelf', HW - 0.4, z, 0.9, 2.2, () => {
+      room.box('shelf', HW - 0.4, 0, z, 0.6, 2.2, 2, '#adb5bd', { solid: true });
+      for (let row = 0; row < 3; row++) {
+        for (let k = 0; k < 5; k++) {
+          const c = ['#80ffdb', '#ffafcc', '#ffd166', '#a2d2ff'][(i + row + k) % 4]!;
+          room.cylinder('flask', HW - 0.45, 0.25 + row * 0.7, z - 0.8 + k * 0.4, 0.26, 0.08, 0.18, c);
+        }
       }
-    }
+    });
   }
   // A whiteboard of scribbles on the left wall.
   room.board(
@@ -998,9 +1058,11 @@ function studio(room: Room, e: Experience, color: string): Exhibit[] {
   ] as const)
     room.sphere('beanbag', x, 0.35, z, 1, c);
   // Ping-pong table in the back-right corner.
-  room.box('pingpong', 7.5, 0, 5.5, 2.7, 0.74, 1.5, '#2d6a4f', { solid: true });
-  room.box('pingpong-net', 7.5, 0.74, 5.5, 0.04, 0.16, 1.6, '#f8f9fa');
-  room.sphere('ball', 8.2, 0.82, 5.2, 0.06, '#ffffff');
+  room.smash('pingpong', 7.5, 5.5, 1.3, 0.9, () => {
+    room.box('pingpong', 7.5, 0, 5.5, 2.7, 0.74, 1.5, '#2d6a4f', { solid: true });
+    room.box('pingpong-net', 7.5, 0.74, 5.5, 0.04, 0.16, 1.6, '#f8f9fa');
+    room.sphere('ball', 8.2, 0.82, 5.2, 0.06, '#ffffff');
+  });
   plant(room, HW - 0.8, -HD + 1.2);
   plant(room, -HW + 0.8, -HD + 1.2);
   return [desk];
@@ -1012,17 +1074,19 @@ function library(room: Room, profile: Profile, downTo: NonNullable<Exhibit['goTo
   // Bookshelves on the left wall.
   for (let i = 0; i < 4; i++) {
     const z = -4.2 + i * 2.6;
-    room.box('shelf', -HW + 0.4, 0, z, 0.6, 2.6, 2.2, '#6f4518', { solid: true });
-    for (let row = 0; row < 4; row++) {
-      let bz = z - 1;
-      while (bz < z + 0.95) {
-        const w = 0.08 + room.rand() * 0.1;
-        const h = 0.38 + room.rand() * 0.18;
-        const c = bookColors[Math.floor(room.rand() * bookColors.length)]!;
-        room.box('book', -HW + 0.7, 0.1 + row * 0.62, bz + w / 2, 0.06, h, w, c, { cast: false });
-        bz += w + 0.01;
+    room.smash('bookshelf', -HW + 0.4, z, 1, 2.6, () => {
+      room.box('shelf', -HW + 0.4, 0, z, 0.6, 2.6, 2.2, '#6f4518', { solid: true });
+      for (let row = 0; row < 4; row++) {
+        let bz = z - 1;
+        while (bz < z + 0.95) {
+          const w = 0.08 + room.rand() * 0.1;
+          const h = 0.38 + room.rand() * 0.18;
+          const c = bookColors[Math.floor(room.rand() * bookColors.length)]!;
+          room.box('book', -HW + 0.7, 0.1 + row * 0.62, bz + w / 2, 0.06, h, w, c, { cast: false });
+          bz += w + 0.01;
+        }
       }
-    }
+    });
   }
   // Chalkboard with education on the back wall.
   room.box('chalk-frame', 0, 0.65, HD - 0.08, 8.3, 2.5, 0.06, '#7f5539', { parent: room.wallGroup('back') });
@@ -1479,6 +1543,7 @@ function floatLogo(room: Room, name: string, x: number, y: number, z: number, ph
 }
 
 const THEMES: InteriorTheme[] = ['office', 'lab', 'studio'];
+const THEME_ICONS: Record<InteriorTheme, string> = { office: '💼', lab: '🖥️', studio: '🎨', research: '🔬' };
 
 export function buildInterior(
   b: Builder,
@@ -1494,6 +1559,7 @@ export function buildInterior(
   const since = b.mark();
 
   const world = (x: number, z: number) => ({ x: ox + x, z: oz + z });
+  let icon: string;
   let exhibits: Exhibit[];
   /** Rooms below this one (the Education house has a basement), with their exhibits in world coords. */
   const lower: Room[] = [];
@@ -1505,14 +1571,18 @@ export function buildInterior(
     // Back up beside the trapdoor (clear of its ring), facing into the room like on entry.
     const upTo = { ...world(HATCH.x - 3.2, HATCH.z + 1.3), yaw: 0, light: INDOOR_LIGHT };
     const downTo = { x: ox, z: bz - cellar.hd + 3.3, yaw: 0, light: BASEMENT_LIGHT }; // just off the stairs
+    icon = '🎓';
     exhibits = library(room, profile, downTo);
     for (const ex of basement(cellar, profile, upTo)) {
       lowerExhibits.push({ ...ex, id: `${lot.id}-${ex.id}`, x: ox + ex.x, z: bz + ex.z });
     }
-  } else if (lot.content.kind === 'projects') exhibits = workshop(room, profile);
-  else {
+  } else if (lot.content.kind === 'projects') {
+    icon = '🧩';
+    exhibits = workshop(room, profile);
+  } else {
     const e = lot.content.experience;
     const theme = e.interior ?? THEMES[slot % THEMES.length]!;
+    icon = THEME_ICONS[theme];
     exhibits =
       theme === 'lab'
         ? lab(room, e, lot.color, leds)
@@ -1554,6 +1624,7 @@ export function buildInterior(
   }));
 
   return {
+    icon,
     logos: rooms.flatMap((r) => r.logos),
     zones,
     entry: { ...world(0, -HD + 2.4), yaw: 0 },

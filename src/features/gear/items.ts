@@ -27,6 +27,8 @@ export interface ItemDef {
     attack: Attack;
     /** Heavy attack (X). Leave out to get heavyOf(attack): the same swing, much stronger. */
     heavy?: Attack;
+    /** A tool on X (grappling hook): X does `attack`, C keeps your bare-hands moves. */
+    onX?: boolean;
   };
   /** Companions: how it behaves (companions.ts). */
   companion?: 'cat' | 'drone' | 'bug';
@@ -75,9 +77,9 @@ export const ITEMS: ItemDef[] = [
     name: 'Graduation cap',
     icon: '🎓',
     slot: 'head',
-    effect: 'Tech logos glow through walls: find every badge.',
+    effect: 'Big brain: 30% of hits crit for double damage.',
     price: { coins: 50, badges: ['ai'] },
-    mods: { xray: 1 },
+    mods: { crit: 0.3 },
   },
   {
     id: 'knight-helmet',
@@ -197,9 +199,9 @@ export const ITEMS: ItemDef[] = [
     name: 'Grappling hook',
     icon: '🪝',
     slot: 'hand',
-    effect: 'Hook a wall or enemy and zip to it.',
+    effect: 'Press X: hook a wall to zip to it, or yank an enemy to you.',
     price: { coins: 110, badges: ['cloud', 'lang'] },
-    swing: { move: 'throw', time: 0.4, attack: { shape: 'hook', damage: 1, range: 14, pull: 24 } },
+    swing: { move: 'throw', time: 0.4, onX: true, attack: { shape: 'hook', damage: 1, range: 14, pull: 24 } },
   },
   {
     id: 'leaf-blower',

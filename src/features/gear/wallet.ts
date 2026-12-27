@@ -121,6 +121,13 @@ export class Wallet {
     this.changed();
   }
 
+  /** Dev cheat (?all on localhost): own every item, plenty of coins. Equipment is left alone. */
+  unlockAll(items: readonly ItemDef[]): void {
+    for (const item of items) this.data.owned[item.id] ??= { paid: [] };
+    this.data.coins = Math.max(this.data.coins, 9999);
+    this.changed();
+  }
+
   /** Badges come back, coins don't. */
   sell(item: ItemDef): boolean {
     const owned = this.data.owned[item.id];
@@ -154,7 +161,14 @@ export class Wallet {
         const cur = mods[k];
         mods[k] = k.endsWith('Mul') ? (cur ?? 1) * v : k === 'magnet' ? Math.max(cur ?? 0, v) : (cur ?? 0) + v;
       }
-      if (item.swing) weapon = { id: item.id, move: item.swing.move, time: item.swing.time };
+      if (item.swing)
+        weapon = {
+          id: item.id,
+          move: item.swing.move,
+          time: item.swing.time,
+          range: item.swing.attack.range,
+          onX: item.swing.onX,
+        };
     }
     return { mods, weapon };
   }

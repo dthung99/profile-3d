@@ -9,6 +9,41 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { RAPIER, type GameContext, type Models, type SpawnOptions, type Spawned } from '../../engine/index.ts';
 
+/**
+ * A thing in the world you can smash (tree, lamp, car, couch…). Its meshes still get merged
+ * with everything else (no extra draw calls): smashing hides its vertex ranges in the merged meshes.
+ */
+export interface Smashable {
+  id: string;
+  /** Center of the hit shape (world). */
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  halfHeight: number;
+  hp: number;
+  coins: number;
+  /** Colors of its parts (for the debris). */
+  colors: string[];
+  /** Meshes made for it (until merged), models and unmerged meshes (hidden by disabling). */
+  meshes: Mesh[];
+  nodes: TransformNode[];
+  colliders: Collider[];
+  /** Where its vertices ended up in merged meshes. */
+  ranges: { mesh: Mesh; start: number; count: number }[];
+}
+
+export interface SmashSpec {
+  /** Ground center (world) and size of the hit shape. */
+  x: number;
+  z: number;
+  y?: number;
+  radius: number;
+  height: number;
+  hp?: number;
+  coins?: number;
+}
+
 /** Shared helpers for building: material cache, static colliders, shadows, camera occluders. */
 export class Builder {
   private readonly mats = new Map<string, StandardMaterial>();
@@ -23,6 +58,10 @@ export class Builder {
   private readonly made: Mesh[] = [];
   private readonly casters = new WeakSet<Mesh>();
   private readonly occluders = new WeakSet<Mesh>();
+  /** Every smashable built here (see smashable()). */
+  readonly smashables: Smashable[] = [];
+  private group: Smashable | null = null;
+  private readonly owner = new Map<Mesh, Smashable>();
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -55,6 +94,11 @@ export class Builder {
     }
     mesh.receiveShadows = opts.receive ?? true;
     this.made.push(mesh);
+    if (this.group) {
+      this.owner.set(mesh, this.group);
+      this.group.meshes.push(mesh);
+      if (!this.group.colors.includes(color)) this.group.colors.push(color);
+    }
     return mesh;
   }
 
@@ -64,7 +108,55 @@ export class Builder {
 
   /** A copy of a loaded glTF model (see Models.load). */
   model(path: string, name: string, opts: SpawnOptions = {}): Spawned {
-    return this.models.spawnSync(path, name, opts);
+    const spawned = this.models.spawnSync(path, name, opts);
+    const g = this.group;
+    if (g) {
+      g.nodes.push(spawned.root);
+      // Debris in the model's own colors.
+      for (const m of spawned.root.getChildMeshes()) {
+        const hex = (m.material as StandardMaterial | null)?.diffuseColor?.toHexString();
+        if (hex && g.colors.length < 5 && !g.colors.includes(hex)) g.colors.push(hex);
+      }
+    }
+    return spawned;
+  }
+
+  /**
+   * Build something smashable: whatever `build` makes (meshes, models, colliders) becomes one thing
+   * that breaks together. Nested calls just add to the outer one. The id gets a unique number.
+   */
+  smashable(id: string, spec: SmashSpec, build: () => void, colors: string[] = []): Smashable | null {
+    if (this.group) {
+      build();
+      return null;
+    }
+    const g: Smashable = {
+      id: `${id}-${this.smashables.length}`,
+      x: spec.x,
+      y: (spec.y ?? 0) + spec.height / 2,
+      z: spec.z,
+      radius: spec.radius,
+      halfHeight: spec.height / 2,
+      hp: spec.hp ?? 2,
+      coins: spec.coins ?? 1,
+      colors: [...colors],
+      meshes: [],
+      nodes: [],
+      colliders: [],
+      ranges: [],
+    };
+    const outer = this.capture;
+    this.group = g;
+    this.capture = g.colliders;
+    try {
+      build();
+    } finally {
+      this.group = null;
+      this.capture = outer;
+    }
+    if (!g.colors.length) g.colors.push('#8d6e63');
+    this.smashables.push(g);
+    return g;
   }
 
   occlude(mesh: Mesh): void {
@@ -84,17 +176,34 @@ export class Builder {
   mergeStatic(since = 0, keep: (m: Mesh) => boolean = () => false): void {
     const groups = new Map<number, Mesh[]>();
     for (const m of this.made.slice(since)) {
-      if (m.isDisposed() || !m.material || this.occluders.has(m) || m.getChildren().length || keep(m)) continue;
+      if (m.isDisposed() || !m.material) continue;
+      if (this.occluders.has(m) || m.getChildren().length || keep(m)) {
+        this.owner.get(m)?.nodes.push(m); // not merged: hide it whole
+        continue;
+      }
       const id = m.material.uniqueId;
       let g = groups.get(id);
       if (!g) groups.set(id, (g = []));
       g.push(m);
     }
     for (const g of groups.values()) {
-      if (g.length < 2) continue;
+      if (g.length < 2) {
+        for (const m of g) this.owner.get(m)?.nodes.push(m);
+        continue;
+      }
       const cast = g.some((m) => this.casters.has(m));
+      // Vertices are concatenated in order: note where each smashable's land.
+      const ranges: { s: Smashable; start: number; count: number }[] = [];
+      let offset = 0;
+      for (const m of g) {
+        const n = m.getTotalVertices();
+        const s = this.owner.get(m);
+        if (s) ranges.push({ s, start: offset, count: n });
+        offset += n;
+      }
       const merged = Mesh.MergeMeshes(g, true, true);
       if (!merged) continue;
+      for (const r of ranges) r.s.ranges.push({ mesh: merged, start: r.start, count: r.count });
       merged.isPickable = false;
       merged.receiveShadows = true;
       merged.freezeWorldMatrix();

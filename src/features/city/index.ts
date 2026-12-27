@@ -6,6 +6,7 @@ import { buildInterior, INDOOR_LIGHT, INDOOR_VIEW, INTERIOR_MODELS } from './int
 import { Builder } from './kit.ts';
 import { layoutCity, STORE, STREET, toWorld } from './layout.ts';
 import { breakableLogos } from './badges.ts';
+import { smashableScenery } from './scenery.ts';
 import type { Place } from '../../contracts/game.ts';
 import { aboutPanel } from './panels.ts';
 import { ABOUT_ROUTE, houseSlug, parseRoute, routeHash } from './routes.ts';
@@ -193,11 +194,11 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
 
       // God view: every house from the street and every room inside.
       const places: Place[] = [
-        { id: 'plaza', label: 'Plaza & Gadget Stall', icon: '⛲', group: 'Street', x: 2, z: -3, yaw: 0 },
-        ...city.doors.map(({ lot, x, z }) => ({
+        { id: 'plaza', label: 'Plaza & Gadget Stall', icon: '🛍️', group: 'Street', x: 2, z: -3, yaw: 0 },
+        ...city.doors.map(({ lot, x, z }, i) => ({
           id: `${lot.id}-front`,
           label: lot.title,
-          icon: '🏠',
+          icon: interiors[i]!.icon,
           group: 'Street',
           x: x + Math.sin(lot.yaw) * 3,
           z: z + Math.cos(lot.yaw) * 3,
@@ -207,7 +208,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           inside.zones.map((zn, k) => ({
             id: `${city.doors[i]!.lot.id}-room-${k}`,
             label: zn.label,
-            icon: k ? '🕯️' : '🚪',
+            icon: k ? '📦' : inside.icon, // lower floors: the basement
             group: 'Inside',
             x: zn.entry.x,
             z: zn.entry.z + 2,
@@ -224,6 +225,9 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           inside.logos.map((logo, k) => ({ id: `${city.doors[i]!.lot.id}:${k}:${logo.name}`, logo })),
         ),
       );
+
+      // Trees, lamps, cars, furniture: smash them for a coin; they grow back.
+      smashableScenery(ctx, [...city.smashables, ...kit.smashables]);
 
       // Light and sky follow the camera (god view flies anywhere): the room it's in, or outdoors.
       const zones = interiors.flatMap((inside, i) =>

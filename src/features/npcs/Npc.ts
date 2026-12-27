@@ -138,9 +138,13 @@ export class Npc implements Hittable {
   /** Set by the feature: hit by the player. */
   onHurt: () => void = () => {};
 
+  /** Critical hits taken: each one adds the base coin drop again (up to ×3). */
+  crits = 0;
+
   onHit(hit: HitInfo): void {
     if (!this.canBeHit()) return;
     this.hp -= hit.damage;
+    if (hit.crit) this.crits++;
     this.vx = hit.dirX * hit.force;
     this.vz = hit.dirZ * hit.force;
     if (hit.knockdown) this.vy = 5;
