@@ -7,6 +7,7 @@ import { gearFeature } from './features/gear/index.ts';
 import { godFeature } from './features/god/index.ts';
 import { npcsFeature } from './features/npcs/index.ts';
 import { fxFeature } from './features/fx/index.ts';
+import { mobileFeature } from './features/mobile/index.ts';
 
 const loading = document.querySelector<HTMLElement>('#loading');
 const debug = new URLSearchParams(location.search).has('debug');
@@ -23,6 +24,7 @@ startGame({
     npcsFeature,
     godFeature,
     playerFeature({ spawn: SPAWN }),
+    mobileFeature,
   ],
   onReady: () => loading?.classList.add('done'),
 })

@@ -57,6 +57,12 @@ export class Interactions {
     this.prompt = document.createElement('div');
     this.prompt.className = 'interact-prompt';
     this.prompt.hidden = true;
+    // Tap or click the prompt = press Enter (phones have no Enter key).
+    this.prompt.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      actions.hold('ui.interact', 1);
+      requestAnimationFrame(() => actions.hold('ui.interact', 0));
+    });
     parent.appendChild(this.prompt);
   }
 

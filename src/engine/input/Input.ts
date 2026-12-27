@@ -11,6 +11,8 @@ export class Input {
 
   private readonly down = new Set<string>();
   private readonly pressed = new Set<string>();
+  /** On-screen controls (touch): code → strength 0..1. */
+  private readonly virtual = new Map<string, number>();
 
   constructor(target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -32,10 +34,29 @@ export class Input {
   clear(): void {
     this.down.clear();
     this.pressed.clear();
+    this.virtual.clear();
+  }
+
+  /**
+   * Hold a virtual code from an on-screen control: 1 = a button, 0 = released,
+   * in between = a joystick direction. `latch` counts going from released to held as a press.
+   */
+  setVirtual(code: string, value: number, latch = value >= 1): void {
+    const was = this.virtual.get(code) ?? 0;
+    if (value > 0) this.virtual.set(code, Math.min(1, value));
+    else this.virtual.delete(code);
+    if (latch && was <= 0 && value > 0) this.pressed.add(code);
   }
 
   isDown(...codes: string[]): boolean {
-    return codes.some((c) => this.down.has(c));
+    return codes.some((c) => this.down.has(c) || (this.virtual.get(c) ?? 0) >= 0.3);
+  }
+
+  /** 0..1: 1 for a held key, the joystick strength for a virtual code. */
+  value(...codes: string[]): number {
+    let v = 0;
+    for (const c of codes) v = Math.max(v, this.down.has(c) ? 1 : (this.virtual.get(c) ?? 0));
+    return v;
   }
 
   /** True once per press, for any of the given codes. */

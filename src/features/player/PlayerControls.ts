@@ -36,7 +36,7 @@ export class PlayerControls {
     return {
       moveX: move.x,
       moveZ: move.z,
-      run: this.running,
+      run: this.running || a.isDown('player.run'), // run: double-tap, or the touch stick pushed far
       jump: pressed('player.jump'),
       jumpHeld: a.isDown('player.jump'),
       attack: pressed('player.attack'),
