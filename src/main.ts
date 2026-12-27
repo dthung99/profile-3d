@@ -49,5 +49,6 @@ startGame({
   })
   .catch((err: unknown) => {
     console.error(err);
-    if (loading) loading.textContent = 'Could not start the 3D view. Try a recent Chrome, Edge, Firefox or Safari.';
+    const text = document.querySelector('#loading-text');
+    if (text) text.textContent = 'Could not start the 3D view. Try a recent Chrome, Edge, Firefox or Safari.';
   });

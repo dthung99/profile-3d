@@ -14,9 +14,254 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Portfolio City" />
-    <meta name="description" content="A walkable 3D portfolio: each house is a chapter of my career." />
-    <title>Portfolio City</title>
+    <meta name="apple-mobile-web-app-title" content="Folioville" />
+    <meta
+      name="description"
+      content="Folioville: a tiny walkable 3D city where each house is a chapter of Dang The Hung's career."
+    />
+    <title>Folioville · Dang The Hung</title>
+    <!-- The welcome screen is styled here, not in style.css: it shows before any script has loaded. -->
+    <style>
+      #loading {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        color: #2b2d42;
+        font-family: ui-rounded, 'SF Pro Rounded', 'Segoe UI Variable Display', system-ui, sans-serif;
+        background: linear-gradient(#5fa8e8 0%, #9fd0f5 55%, #cfeaf7 100%);
+        transition:
+          opacity 0.6s ease,
+          transform 0.6s ease;
+      }
+      #loading.done {
+        opacity: 0;
+        transform: scale(1.04);
+        pointer-events: none;
+      }
+      .ld-sun {
+        position: absolute;
+        top: 9%;
+        right: 12%;
+        width: 90px;
+        height: 90px;
+        border-radius: 50%;
+        background: #ffd166;
+        box-shadow:
+          0 0 0 18px #ffd16633,
+          0 0 0 40px #ffd1661a;
+      }
+      .ld-cloud {
+        position: absolute;
+        height: 26px;
+        border-radius: 20px;
+        background: #fff;
+        left: -180px;
+        opacity: 0.9;
+        animation: ld-drift linear infinite;
+      }
+      .ld-cloud::before {
+        content: '';
+        position: absolute;
+        left: 22%;
+        bottom: 40%;
+        width: 45%;
+        height: 170%;
+        border-radius: 50%;
+        background: inherit;
+      }
+      .ld-c1 {
+        top: 16%;
+        width: 120px;
+        animation-duration: 38s;
+        animation-delay: -9s;
+      }
+      .ld-c2 {
+        top: 28%;
+        width: 80px;
+        animation-duration: 52s;
+        animation-delay: -20s;
+      }
+      .ld-c3 {
+        top: 10%;
+        width: 100px;
+        animation-duration: 45s;
+        animation-delay: -34s;
+      }
+      @keyframes ld-drift {
+        from {
+          transform: translateX(0);
+        }
+        to {
+          transform: translateX(calc(100vw + 200px));
+        }
+      }
+      .ld-card {
+        position: relative;
+        z-index: 1;
+        width: min(440px, calc(100vw - 40px));
+        padding: 26px 28px 22px;
+        text-align: center;
+        background: #fdfcf7;
+        border: 3px solid #2b2d42;
+        border-radius: 22px;
+        box-shadow: 0 7px 0 #2b2d42;
+        animation: ld-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+      }
+      @keyframes ld-pop {
+        from {
+          transform: translateY(16px) scale(0.92);
+          opacity: 0;
+        }
+      }
+      .ld-welcome {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: #ef8354;
+      }
+      .ld-title {
+        margin: 2px 0 4px;
+        font-size: clamp(40px, 9vw, 58px);
+        font-weight: 900;
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        color: #2b2d42;
+        text-shadow: 0 4px 0 #ffd166;
+      }
+      .ld-sub {
+        margin: 0 0 18px;
+        font-size: 15px;
+        line-height: 1.4;
+        color: #4a4e69;
+      }
+      .ld-town {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 6px;
+        height: 64px;
+        margin-bottom: -3px;
+      }
+      .ld-house {
+        position: relative;
+        width: 34px;
+        border: 3px solid #2b2d42;
+        border-bottom: 0;
+        border-radius: 6px 6px 0 0;
+        background-image: radial-gradient(#ffe8a3 38%, transparent 40%);
+        background-size: 12px 12px;
+        background-position: 2px 4px;
+        transform-origin: bottom;
+        animation: ld-build 1.8s cubic-bezier(0.3, 1.5, 0.5, 1) infinite;
+      }
+      .ld-house:nth-child(1) {
+        height: 34px;
+        background-color: #ef8354;
+      }
+      .ld-house:nth-child(2) {
+        height: 52px;
+        background-color: #4f8ef7;
+        animation-delay: 0.15s;
+      }
+      .ld-house:nth-child(3) {
+        height: 40px;
+        background-color: #3ddc97;
+        animation-delay: 0.3s;
+      }
+      .ld-house:nth-child(4) {
+        height: 60px;
+        background-color: #c77dff;
+        animation-delay: 0.45s;
+      }
+      .ld-house:nth-child(5) {
+        height: 30px;
+        background-color: #ffd166;
+        animation-delay: 0.6s;
+      }
+      @keyframes ld-build {
+        0% {
+          transform: scaleY(0.15);
+        }
+        30%,
+        80% {
+          transform: scaleY(1);
+        }
+        100% {
+          transform: scaleY(0.15);
+        }
+      }
+      .ld-road {
+        height: 10px;
+        border: 3px solid #2b2d42;
+        border-radius: 6px;
+        background: repeating-linear-gradient(90deg, #8d99ae 0 14px, #fdfcf7 14px 22px);
+        background-size: 22px 100%;
+        animation: ld-road 0.6s linear infinite;
+      }
+      @keyframes ld-road {
+        to {
+          background-position: -22px 0;
+        }
+      }
+      .ld-status {
+        margin: 14px 0 0;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .ld-tips {
+        position: relative;
+        height: 20px;
+        margin-top: 6px;
+        font-size: 13px;
+        color: #6c757d;
+      }
+      .ld-tips span {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        animation: ld-tip 12s infinite;
+      }
+      .ld-tips span:nth-child(2) {
+        animation-delay: 4s;
+      }
+      .ld-tips span:nth-child(3) {
+        animation-delay: 8s;
+      }
+      @keyframes ld-tip {
+        3%,
+        30% {
+          opacity: 1;
+        }
+        0%,
+        33%,
+        100% {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #loading *,
+        #loading *::before {
+          animation: none !important;
+        }
+        .ld-tips span:first-child {
+          opacity: 1;
+        }
+        .ld-c1 {
+          transform: translateX(22vw);
+        }
+        .ld-c2 {
+          transform: translateX(70vw);
+        }
+        .ld-c3 {
+          transform: translateX(45vw);
+        }
+      }
+    </style>
   </head>
   <body>
     <canvas id="game" tabindex="0"></canvas>
@@ -26,7 +271,28 @@
       <kbd>Z</kbd> dash · <kbd>Enter</kbd> open · <kbd>I</kbd> bag · <kbd>K</kbd> god view · <kbd>F</kbd> full screen
       <button class="help-x" type="button" aria-label="Hide controls" title="Hide (bring back in ⚙️)">×</button>
     </div>
-    <div id="loading">Building the city…</div>
+    <div id="loading" role="status" aria-live="polite">
+      <div class="ld-sun"></div>
+      <div class="ld-cloud ld-c1"></div>
+      <div class="ld-cloud ld-c2"></div>
+      <div class="ld-cloud ld-c3"></div>
+      <div class="ld-card">
+        <p class="ld-welcome">Welcome to</p>
+        <h1 class="ld-title">Folioville</h1>
+        <p class="ld-sub">Dang The Hung's portfolio, built as a tiny city.<br />Walk in, look around, break things.</p>
+        <div class="ld-town" aria-hidden="true">
+          <i class="ld-house"></i><i class="ld-house"></i><i class="ld-house"></i><i class="ld-house"></i
+          ><i class="ld-house"></i>
+        </div>
+        <div class="ld-road" aria-hidden="true"></div>
+        <p class="ld-status" id="loading-text">Building the city…</p>
+        <div class="ld-tips">
+          <span>Every house is a chapter of my career: walk up and press Enter.</span>
+          <span>Smash the floating logos to earn badges for the shop.</span>
+          <span>Press K for a bird's-eye view of the whole town.</span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

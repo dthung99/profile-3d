@@ -48,7 +48,7 @@ export function setupFullscreen(ctx: GameContext): void {
     ctx.hud.popup(
       `<b>Play full screen</b>
       <p>Tap <b>Share</b> <span class="share-icon">⬆︎</span> then <b>Add to Home Screen</b>.
-      Open Portfolio City from your home screen: no browser bars, just the game.</p>`,
+      Open Folioville from your home screen: no browser bars, just the game.</p>`,
       { className: 'install-tip' },
     );
 

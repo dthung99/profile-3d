@@ -80,20 +80,7 @@ kbd {
 }
 
 /* Loading */
-#loading {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 18px;
-  color: var(--ink);
-  background: #87bfeb;
-  transition: opacity 0.5s;
-}
-#loading.done {
-  opacity: 0;
-  pointer-events: none;
-}
+/* Welcome screen (#loading): styled inline in index.html, so it looks right before the CSS loads. */
 
 /* "Enter — House" prompt */
 /* Bottom center; same look as the dialogs. */
