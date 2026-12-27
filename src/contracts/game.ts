@@ -98,13 +98,17 @@ declare module '../engine/State.ts' {
     /** Stand up here (god view "Descend"). */
     'player.revive': { x: number; z: number; yaw: number };
     /** A weapon swing reached its hit moment. */
-    'player.attack': { x: number; y: number; z: number; yaw: number };
-    /** Push the player (grappling hook, explosions). Added to its velocity. */
-    'player.impulse': { x: number; y: number; z: number };
+    'player.attack': { x: number; y: number; z: number; yaw: number; heavy?: boolean };
+    /** Push the player (explosions): added to its velocity. With `hold`, a zip (grappling hook): velocity set, kept that many seconds. */
+    'player.impulse': { x: number; y: number; z: number; hold?: number };
     /** Spawn coins here (crate broken, enemy defeated). */
     'loot.drop': { x: number; y: number; z: number; coins: number };
     /** A tech logo was destroyed: its badge goes to the wallet. */
     'badge.found': { id: string; name: string };
+    /** Draw a swing: a fading crescent of this radius and arc (radians) facing yaw. */
+    'fx.slash': { x: number; y: number; z: number; yaw: number; radius: number; arc: number; color?: string };
+    /** A hit landed here: flash, sparks, a little shake. power ~1 (0.5 light … 2 huge). */
+    'fx.impact': { x: number; y: number; z: number; power: number };
     /** First-visit intro popup was closed. */
     'intro.done': void;
   }

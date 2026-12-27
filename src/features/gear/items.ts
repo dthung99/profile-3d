@@ -6,7 +6,7 @@ export type Attack =
   | { shape: 'single'; damage: number; range: number }
   | { shape: 'cone'; damage: number; range: number; angle: number; force: number; stun?: number }
   | { shape: 'circle'; damage: number; range: number; force: number }
-  | { shape: 'bolt'; damage: number; range: number; speed: number; color: string }
+  | { shape: 'bolt'; damage: number; range: number; speed: number; color: string; count?: number }
   | { shape: 'boomerang'; damage: number; range: number; speed: number }
   | { shape: 'hook'; damage: number; range: number; pull: number };
 
@@ -21,7 +21,13 @@ export interface ItemDef {
   price: { coins: number; badges: Family[] };
   mods?: Mods;
   /** Hand items: the swing look and what it hits. */
-  swing?: { move: SwingMove; time: number; attack: Attack };
+  swing?: {
+    move: SwingMove;
+    time: number;
+    attack: Attack;
+    /** Heavy attack (X). Leave out to get heavyOf(attack): the same swing, much stronger. */
+    heavy?: Attack;
+  };
   /** Companions: how it behaves (companions.ts). */
   companion?: 'cat' | 'drone' | 'bug';
   /** Found in the world, not sold (and can't be sold). */
@@ -60,7 +66,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🦘',
     slot: 'feet',
     effect: 'Super jump: onto the roofs.',
-    price: { coins: 90, badges: ['backend', 'cloud'] },
+    price: { coins: 90, badges: ['lang', 'backend'] },
     mods: { jumpMul: 1.55, airJumps: 1 },
   },
   // Head
@@ -88,7 +94,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🧙',
     slot: 'head',
     effect: 'A shield blocks one hit every 10 s.',
-    price: { coins: 110, badges: ['frontend', 'lang'] },
+    price: { coins: 110, badges: ['lang', 'lang'] },
     mods: { shield: 1 },
   },
   // Back
@@ -116,7 +122,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🪽',
     slot: 'back',
     effect: 'Hold jump to fly. Stamina refills on the ground.',
-    price: { coins: 150, badges: ['cloud', 'cloud', 'ai'] },
+    price: { coins: 150, badges: ['cloud', 'cloud'] },
     mods: { fly: 1, glide: 1 },
   },
   // Hand
@@ -157,7 +163,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🪃',
     slot: 'hand',
     effect: 'Thrown: hits on the way out and back, grabs coins.',
-    price: { coins: 90, badges: ['frontend', 'lang'] },
+    price: { coins: 90, badges: ['lang', 'backend'] },
     swing: { move: 'throw', time: 0.45, attack: { shape: 'boomerang', damage: 1.5, range: 11, speed: 18 } },
   },
   {
@@ -166,7 +172,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🪄',
     slot: 'hand',
     effect: 'Shoots a magic bolt far ahead.',
-    price: { coins: 120, badges: ['ai', 'frontend'] },
+    price: { coins: 120, badges: ['ai', 'lang'] },
     swing: {
       move: 'cast',
       time: 0.5,
@@ -201,7 +207,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🍃',
     slot: 'hand',
     effect: 'Blows everything away. No damage, lots of fun.',
-    price: { coins: 70, badges: ['backend', 'frontend'] },
+    price: { coins: 70, badges: ['backend', 'cloud'] },
     swing: {
       move: 'cast',
       time: 0.35,
@@ -224,7 +230,7 @@ export const ITEMS: ItemDef[] = [
     icon: '🛸',
     slot: 'companion',
     effect: 'Points to rings you have not read yet and zaps enemies.',
-    price: { coins: 140, badges: ['ai', 'ai'] },
+    price: { coins: 140, badges: ['ai', 'cloud'] },
     companion: 'drone',
   },
   {
@@ -281,3 +287,29 @@ export const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
 
 /** Coins you start with: exactly the cheapest useful thing. */
 export const STARTER_COINS = 30;
+
+/** The default heavy version of a swing: more damage, reach and knockback (bolts fan out in three). */
+export function heavyOf(a: Attack): Attack {
+  const dmg = (d: number) => (d < 0.05 ? d : d * 2.5);
+  switch (a.shape) {
+    case 'single':
+      return { ...a, damage: dmg(a.damage), range: a.range * 1.3 };
+    case 'cone':
+      return {
+        ...a,
+        damage: dmg(a.damage),
+        range: a.range * 1.3,
+        angle: Math.min(Math.PI, a.angle * 1.3),
+        force: Math.max(12, a.force * 1.8),
+        stun: a.stun && a.stun * 1.5,
+      };
+    case 'circle':
+      return { ...a, damage: a.damage * 2, range: a.range * 1.3, force: a.force * 1.5 };
+    case 'bolt':
+      return { ...a, damage: dmg(a.damage), range: a.range * 1.2, speed: a.speed * 1.2, count: 3 };
+    case 'boomerang':
+      return { ...a, damage: a.damage * 2, range: a.range * 1.4, speed: a.speed * 1.2 };
+    case 'hook':
+      return { ...a, damage: a.damage * 3, range: a.range * 1.2, pull: a.pull * 1.4 };
+  }
+}

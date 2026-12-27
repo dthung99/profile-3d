@@ -97,7 +97,7 @@ export class ShopUi {
       'beforeend',
       `<h4>Powers</h4>
       <ul class="inv-powers">${
-        worn.map((i) => `<li><span>${i.icon}</span>${i.effect}</li>`).join('') ||
+        worn.map((i) => `<li><span>${i.icon}</span><em>${i.effect}</em></li>`).join('') ||
         '<li class="muted">None yet: wear something!</li>'
       }</ul>
       <h4>Wallet</h4>

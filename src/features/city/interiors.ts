@@ -1549,7 +1549,7 @@ export function buildInterior(
     hw: r.hw,
     hd: r.hd,
     light: i === 0 ? INDOOR_LIGHT : BASEMENT_LIGHT,
-    label: i === 0 ? lot.title : 'Other & Beyond (basement)',
+    label: i === 0 ? lot.title : 'Basement',
     entry: i === 0 ? world(0, -HD + 2.4) : { x: r.ox, z: r.oz - r.hd + 3.3 },
   }));
 

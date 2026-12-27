@@ -9,6 +9,8 @@ export interface PlayerInput {
   /** Jump is held (glide, hover, fly). */
   jumpHeld: boolean;
   attack: boolean;
+  /** Heavy attack (X): a slow, charged hit. */
+  heavy: boolean;
   dash: boolean;
 }
 
@@ -19,5 +21,6 @@ export const NO_INPUT: PlayerInput = {
   jump: false,
   jumpHeld: false,
   attack: false,
+  heavy: false,
   dash: false,
 };

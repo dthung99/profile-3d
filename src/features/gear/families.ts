@@ -2,13 +2,17 @@
 export type Family = 'lang' | 'backend' | 'cloud' | 'frontend' | 'ai';
 
 export const FAMILIES: Record<Family, { name: string; color: string; techs: string[] }> = {
-  lang: { name: 'Languages', color: '#4d96ff', techs: ['Java', 'Rust', 'Python', 'Go', 'TypeScript', 'R'] },
+  lang: {
+    name: 'Languages',
+    color: '#4d96ff',
+    techs: ['Java', 'Rust', 'Python', 'Go', 'TypeScript', 'R', 'IELTS 8.0'],
+  },
   backend: {
     name: 'Backend & Data',
     color: '#43aa8b',
     techs: ['Node.js', 'NestJS', 'Spring Boot', 'Kafka', 'PostgreSQL', 'MongoDB', 'Redis'],
   },
-  cloud: { name: 'Cloud & DevOps', color: '#f8961e', techs: ['AWS', 'Docker', 'GitHub'] },
+  cloud: { name: 'Cloud & DevOps', color: '#f8961e', techs: ['AWS', 'AWS SA Pro', 'AWS Security', 'Docker', 'GitHub'] },
   frontend: { name: 'Frontend & 3D', color: '#9b5de5', techs: ['React', 'Next.js', 'Babylon.js'] },
   ai: { name: 'AI & Research', color: '#ef476f', techs: ['Claude', 'ROS', 'Google Scholar'] },
 };

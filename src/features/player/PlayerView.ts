@@ -6,10 +6,12 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { lerpAngle, type Models } from '../../engine/index.ts';
 import type { PlayerSnapshot, PlayerState } from './PlayerSim.ts';
+import { MOVES } from './moves.ts';
 import { PLAYER as P } from './tuning.ts';
 
 const HEIGHT = 2 * (P.halfHeight + P.radius);
 const HURT = new Color3(0.9, 0.2, 0.2);
+const CHARGE = new Color3(1, 0.55, 0.15);
 const SHIELD = new Color3(0.3, 0.6, 1);
 const BLACK = Color3.Black();
 /** Cute chibi adventurers (KayKit, CC0). Pick another with ?char=mage (or knight, rogue_hooded, barbarian). */
@@ -26,6 +28,16 @@ const MODEL_HEIGHT = HEIGHT * (CHARACTER === 'Mage' ? 1.3 : 1.12);
  */
 type Clip = { clip: string; loop: boolean; speed?: number; fit?: number };
 const PUNCHES = ['Unarmed_Melee_Attack_Punch_A', 'Unarmed_Melee_Attack_Punch_B', 'Unarmed_Melee_Attack_Kick'];
+/** Heavy attack clip per weapon swing ('none' = bare hands). */
+const HEAVY: Record<string, string> = {
+  none: '2H_Melee_Attack_Chop',
+  chop: '2H_Melee_Attack_Chop',
+  slice: '2H_Melee_Attack_Chop',
+  spin: '2H_Melee_Attack_Spin',
+  throw: 'Throw',
+  cast: 'Spellcast_Raise',
+  raise: 'Spellcast_Raise',
+};
 /** Weapon swing (contracts SwingMove) → clip. */
 const SWINGS: Record<string, string> = {
   chop: '1H_Melee_Attack_Chop',
@@ -55,6 +67,13 @@ function clipFor(s: PlayerSnapshot & { weaponTime: number }): Clip {
       return { clip: 'Jump_Idle', loop: true };
     case 'swing':
       return { clip: SWINGS[s.move ?? 'chop'] ?? SWINGS.chop!, loop: false, fit: s.weaponTime };
+    case 'move': {
+      if (s.diving) return { clip: 'Jump_Idle', loop: true };
+      const m = MOVES[s.special ?? 'runStrike'];
+      return { clip: m.clip, loop: false, fit: m.duration };
+    }
+    case 'heavy':
+      return { clip: HEAVY[s.move ?? 'none'] ?? HEAVY.none!, loop: false, fit: P.heavy.duration };
     case 'dead':
       return { clip: 'Death_A', loop: false, fit: 0.9 };
     case 'dash':
@@ -201,13 +220,17 @@ export class PlayerView {
     this.play(clipFor({ ...s, weaponTime: this.weaponTime }), this.entries);
 
     // Small extra lean while dashing and running; the clips do the rest.
-    const tilt = s.state === 'dash' ? 0.25 : s.state === 'run' ? 0.08 : 0;
+    const tilt =
+      s.state === 'dash' || s.special?.startsWith('dash') ? 0.25 : s.diving ? -0.35 : s.state === 'run' ? 0.08 : 0;
     this.pose.rotation.x = tilt;
 
     // Flash when hit.
     const flash = (s.state === 'hitstun' && s.stateTime < 0.15) || (s.state === 'knockdown' && s.stateTime < 0.15);
     this.shieldFlash = Math.max(0, this.shieldFlash - 1 / 60);
-    const color = this.shieldFlash > 0 ? SHIELD : flash ? HURT : BLACK;
+    // Heavy wind-up: glow brighter until the hit.
+    const charge = s.state === 'heavy' && s.stateTime < P.heavy.windup ? s.stateTime / P.heavy.windup : 0;
+    const color =
+      this.shieldFlash > 0 ? SHIELD : flash ? HURT : charge > 0 ? CHARGE.scale(0.25 + 0.75 * charge) : BLACK;
     for (const m of this.mats) m.emissiveColor = color;
     // Blink while you can't be hurt.
     this.root.setEnabled(!s.blink || Math.floor(performance.now() / 90) % 2 === 0);

@@ -31,15 +31,28 @@ export const PLAYER = {
     duration: [0.36, 0.36, 0.5],
     activeFrom: 0.1,
     activeTo: 0.2,
-    reach: 0.8, // hit sphere center, in front of the player
-    hitRadius: 0.55,
+    reach: 1.05, // hit sphere center, in front of the player
+    hitRadius: 0.8,
     force: [4, 4, 10],
     damage: [1, 1, 2],
     lunge: 2.5, // forward step speed at swing start
   },
 
+  // Heavy attack (X): wind up, then one big hit. Weapons get a stronger version of their swing.
+  heavy: {
+    duration: 0.8,
+    windup: 0.36, // hit moment
+    activeTo: 0.46,
+    reach: 1.3,
+    hitRadius: 1.1,
+    force: 15,
+    damage: 3,
+    lunge: 6, // forward hop at the hit moment
+    cooldown: 0.5, // after the swing ends
+  },
+
   // Soft auto-aim
-  aimRange: 3,
+  aimRange: 3.5,
   aimAngle: (70 * Math.PI) / 180,
 
   // Reactions

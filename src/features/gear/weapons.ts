@@ -39,20 +39,32 @@ export class Weapons {
   }
 
   /** The swing reached its hit moment. */
-  fire(a: Attack, p: Vec3, yaw: number): void {
+  fire(a: Attack, p: Vec3, yaw: number, heavy = false): void {
     const me = this.ctx.actor.get()?.id ?? 'me';
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const hits = this.ctx.sim.hits;
     const sfx = this.ctx.sfx;
+    const slash = (radius: number, arc: number, color?: string) =>
+      this.ctx.bus.emit('fx.slash', {
+        x: p.x,
+        y: p.y + 0.15,
+        z: p.z,
+        yaw,
+        radius,
+        arc,
+        color: color ?? (heavy ? '#ffb347' : undefined),
+      });
     switch (a.shape) {
       case 'single': {
+        slash(a.range, 1.6);
         const t = hits.nearestInFront(p, yaw, a.range, 1, me);
         if (t) this.hit(t, p, a.damage, 5);
         sfx.play(...(t ? SOUNDS.bonk : SOUNDS.swish));
         break;
       }
       case 'cone': {
+        slash(a.range, a.angle * 2, a.stun ? '#9be7ff' : undefined);
         let any = false;
         for (const t of hits.sphere(p, a.range, new Set([me]))) {
           const q = t.position();
@@ -65,13 +77,17 @@ export class Weapons {
         break;
       }
       case 'circle': {
+        slash(a.range, Math.PI * 2 - 0.01);
         for (const t of hits.sphere(p, a.range, new Set([me]))) this.hit(t, p, a.damage, a.force);
         this.ctx.camera.shake(0.5);
         sfx.play(...SOUNDS.slam);
         break;
       }
       case 'bolt':
-        this.shoot('bolt', p, fx, fz, a.speed, a.range, a.damage, this.looks.orb(a.color));
+        for (let i = 0; i < (a.count ?? 1); i++) {
+          const y2 = yaw + (i - ((a.count ?? 1) - 1) / 2) * 0.22; // fan out
+          this.shoot('bolt', p, Math.sin(y2), Math.cos(y2), a.speed, a.range, a.damage, this.looks.orb(a.color));
+        }
         sfx.play(...SOUNDS.zap);
         break;
       case 'boomerang': {
@@ -197,16 +213,25 @@ export class Weapons {
       this.ctx.sfx.play(...SOUNDS.swish);
       return;
     }
+    // Zip in a straight line to just short of the target (stops early if something is in the way).
     const dx = to.x - p.x;
     const dz = to.z - p.z;
     const d = Math.hypot(dx, dz) || 1;
-    const k = Math.min(pull, d * 2.2);
-    this.ctx.bus.emit('player.impulse', { x: (dx / d) * k, y: 5 + Math.max(0, to.y - p.y) * 2, z: (dz / d) * k });
+    const travel = Math.max(0, d - 1);
+    const hold = travel / pull;
+    const rise = Math.max(0.5, to.y - p.y + 0.5);
+    this.ctx.bus.emit('player.impulse', {
+      x: (dx / d) * pull,
+      y: hold > 0 ? rise / hold : 0,
+      z: (dz / d) * pull,
+      hold,
+    });
     this.ctx.sfx.play(...SOUNDS.hook);
   }
 
   private hit(t: Hittable, from: Vec3, damage: number, force: number, stun?: number): void {
     const q = t.position();
+    this.ctx.bus.emit('fx.impact', { x: q.x, y: q.y + 0.3, z: q.z, power: Math.min(2, 0.7 + damage / 4) });
     const dx = q.x - from.x;
     const dz = q.z - from.z;
     const d = Math.hypot(dx, dz) || 1;

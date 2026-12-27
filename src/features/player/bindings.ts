@@ -8,6 +8,7 @@ export const PLAYER_BINDINGS = {
   'player.right': ['ArrowRight'],
   'player.jump': ['Space', 'KeyV'],
   'player.attack': ['KeyC'],
+  'player.heavy': ['KeyX'],
   'player.dash': ['KeyZ'],
 } as const satisfies Bindings;
 

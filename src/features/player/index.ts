@@ -6,10 +6,12 @@ import { PlayerControls } from './PlayerControls.ts';
 import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
 import { CHARACTER_MODEL, PlayerView } from './PlayerView.ts';
 import { SOUNDS } from './sounds.ts';
-import { StaminaWheel } from './staminaWheel.ts';
+import { StaminaBar } from './staminaBar.ts';
 
 export { PLAYER_BINDINGS, type PlayerAction } from './bindings.ts';
 export { NO_INPUT, type PlayerInput } from './input.ts';
+import { MOVES } from './moves.ts';
+import { PLAYER as P } from './tuning.ts';
 export { PLAYER } from './tuning.ts';
 export { PlayerSim, type PlayerSnapshot, type PlayerState } from './PlayerSim.ts';
 
@@ -70,7 +72,7 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         me.sim.revive({ x, y: groundY(x, z), z }, yaw);
         me.prev = me.curr = me.sim.snapshot();
       });
-      ctx.bus.on('player.impulse', ({ x, y, z }) => me.sim.impulse(x, y, z));
+      ctx.bus.on('player.impulse', ({ x, y, z, hold }) => me.sim.impulse(x, y, z, hold));
       /** Standing height at (x, z), 1 m if there is no ground. */
       const groundY = (x: number, z: number) => me.sim.groundAt(x, z) ?? 1;
 
@@ -80,13 +82,84 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       let wasDead = false;
       let lastStamina: number | null = null;
       let wasDashing = false;
+      let lastState = '';
+      let movePower = 1;
       ctx.sim.addSystem((dt) => {
         for (const p of players) p.sim.step(p.input(), dt);
         const s = me.sim;
         if (s.swingFired) {
           s.swingFired = false;
           const pos = s.position();
-          ctx.bus.emit('player.attack', { x: pos.x, y: pos.y, z: pos.z, yaw: s.yaw });
+          ctx.bus.emit('player.attack', { x: pos.x, y: pos.y, z: pos.z, yaw: s.yaw, heavy: s.state === 'heavy' });
+        }
+        if (s.punchFired) {
+          s.punchFired = false;
+          const pos = s.position();
+          const reach = P.punch.reach + P.punch.hitRadius;
+          ctx.bus.emit('fx.slash', { x: pos.x, y: pos.y + 0.15, z: pos.z, yaw: s.yaw, radius: reach, arc: 2.2 });
+          ctx.sfx.play(...SOUNDS.swing);
+        }
+        if (s.state === 'heavy' && lastState !== 'heavy') ctx.sfx.play(...SOUNDS.charge);
+        if (s.heavyFired) {
+          s.heavyFired = false;
+          ctx.camera.shake(0.35);
+          if (!s.weapon) {
+            const pos = s.position();
+            const H = P.heavy;
+            ctx.bus.emit('fx.slash', {
+              x: pos.x,
+              y: pos.y + 0.15,
+              z: pos.z,
+              yaw: s.yaw,
+              radius: H.reach + H.hitRadius,
+              arc: 2.6,
+              color: '#ffb347',
+            });
+            const fx = pos.x + Math.sin(s.yaw) * H.reach;
+            const fz = pos.z + Math.cos(s.yaw) * H.reach;
+            ctx.bus.emit('fx.slash', {
+              x: fx,
+              y: pos.y - 0.7,
+              z: fz,
+              yaw: s.yaw,
+              radius: H.hitRadius,
+              arc: Math.PI * 2 - 0.01,
+              color: '#ffe0a3',
+            });
+            ctx.sfx.play(...SOUNDS.slam);
+          }
+        }
+        if (s.moveFired) {
+          const m = MOVES[s.moveFired];
+          const pos = s.position();
+          const fwd = m.reach;
+          const ground = s.moveFired === 'groundPound';
+          ctx.bus.emit('fx.slash', {
+            x: pos.x,
+            y: ground ? pos.y - 0.75 : pos.y + 0.15,
+            z: pos.z,
+            yaw: s.yaw,
+            radius: fwd + m.radius,
+            arc: m.arc,
+            color: m.color,
+          });
+          if (ground) {
+            ctx.bus.emit('fx.impact', { x: pos.x, y: pos.y - 0.6, z: pos.z, power: 2 });
+            ctx.camera.shake(0.55);
+            ctx.sfx.play(...SOUNDS.slam);
+          } else {
+            if (m.heavy) ctx.camera.shake(0.3);
+            ctx.sfx.play(...(m.heavy ? SOUNDS.charge : SOUNDS.swing));
+          }
+          movePower = m.power;
+          s.moveFired = null;
+        }
+        lastState = s.state;
+        if (s.landed.length) {
+          const power = s.state === 'move' ? movePower : s.state === 'heavy' ? 2 : s.combo === 3 ? 1.6 : 1;
+          for (const h of s.landed) ctx.bus.emit('fx.impact', { ...h, y: h.y + 0.3, power });
+          ctx.sfx.play(...(s.state === 'heavy' || power >= 1.6 ? SOUNDS.smack : SOUNDS.thwack));
+          s.landed.length = 0;
         }
         if (s.shieldPopped) {
           s.shieldPopped = false;
@@ -124,16 +197,30 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         ctx.debug.set('player', `${s.state}${s.combo ? ` ${s.combo}` : ''}`);
         ctx.debug.set('pos', `${s.x.toFixed(1)},${s.z.toFixed(1)}`);
       });
-      // Hearts in the HUD; the wings' energy floats beside the character.
+      // Hearts in the HUD; the wings' energy is a bar at the bottom.
       const hearts = ctx.hud.stat('hearts', 0);
       ctx.state.watch('hearts', ({ hp, max, shield }) => {
         const full = '<i class="heart"></i>'.repeat(hp);
         const empty = '<i class="heart empty"></i>'.repeat(Math.max(0, max - hp));
         hearts.innerHTML = `${full}${empty}${shield ? '<i class="shield" title="Shield ready"></i>' : ''}`;
       });
-      const wheel = new StaminaWheel(ctx, me.view.root);
-      ctx.state.watch('stamina', (v) => wheel.set(v));
-      ctx.onFrame(() => wheel.update());
+      // Controls help at the bottom: × hides it, ⚙️ brings it back.
+      const showHelp = (on: boolean) => {
+        document.body.classList.toggle('help-hidden', !on);
+        ctx.save.set('settings.help', on);
+      };
+      showHelp(ctx.save.get('settings.help', true));
+      document.querySelector('#help .help-x')?.addEventListener('click', () => showHelp(false));
+      ctx.hud.setting({
+        id: 'help',
+        label: '⌨️ Show controls',
+        kind: 'toggle',
+        order: 5,
+        get: () => !document.body.classList.contains('help-hidden'),
+        set: showHelp,
+      });
+      const staminaBar = new StaminaBar();
+      ctx.state.watch('stamina', (v) => staminaBar.set(v));
       ctx.camera.follow(me.view.root);
       ctx.actor.set({
         id: me.sim.id,

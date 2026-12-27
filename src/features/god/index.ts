@@ -166,7 +166,7 @@ class GodUi {
     const groups = new Map<string, Place[]>();
     for (const p of places) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
     this.side.innerHTML = `
-      <header><span class="god-eye">👁</span><div><b>God view</b><small>Arrows or right-drag to move · click a ring</small></div></header>
+      <header><span class="god-eye">👁</span><div><b>God view</b><small>Move: arrows · right-drag</small></div></header>
       <nav></nav>
       <footer><button type="button" class="game-btn descend">⬇ Descend here <kbd>K</kbd></button></footer>`;
     const nav = this.side.querySelector('nav')!;

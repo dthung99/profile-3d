@@ -40,6 +40,7 @@ export class PlayerControls {
       jump: pressed('player.jump'),
       jumpHeld: a.isDown('player.jump'),
       attack: pressed('player.attack'),
+      heavy: pressed('player.heavy'),
       dash: pressed('player.dash'),
     };
   }

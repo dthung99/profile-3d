@@ -3,7 +3,7 @@ import type { Feature, Vec3 } from '../../engine/index.ts';
 import type { Slot } from '../../contracts/game.ts';
 import { Companion } from './companions.ts';
 import { chip, FAMILIES, familyOf, FAMILY_ORDER } from './families.ts';
-import { ITEM_BY_ID, STARTER_COINS } from './items.ts';
+import { ITEM_BY_ID, heavyOf, STARTER_COINS } from './items.ts';
 import { Looks, WEAPON_MODELS } from './looks.ts';
 import { Loot } from './loot.ts';
 import { ShopUi } from './shop.ts';
@@ -135,10 +135,12 @@ export const gearFeature: Feature = {
       ctx.sfx.play(...SOUNDS.badge);
       ctx.hud.toast(`${chip(f)} <b>${name}</b> badge! <small>${FAMILIES[f].name}</small>`, 2600);
     });
-    ctx.bus.on('player.attack', ({ x, y, z, yaw }) => {
+    ctx.bus.on('player.attack', ({ x, y, z, yaw, heavy }) => {
       const id = ctx.state.get('loadout')?.weapon?.id;
-      const attack = id ? ITEM_BY_ID.get(id)?.swing?.attack : undefined;
-      if (attack) weapons.fire(attack, { x, y, z }, yaw);
+      const swing = id ? ITEM_BY_ID.get(id)?.swing : undefined;
+      if (!swing) return;
+      const attack = heavy ? (swing.heavy ?? heavyOf(swing.attack)) : swing.attack;
+      weapons.fire(attack, { x, y, z }, yaw, heavy);
     });
 
     // The hidden pet bug.

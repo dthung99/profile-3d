@@ -71,6 +71,7 @@ export const npcsFeature: Feature = {
     };
 
     // Initial population, spread over the street blocks (the first block stays calm).
+    let town = 0; // townsfolk: one per block, so each has their own corner
     for (const def of NPCS) {
       const pool =
         def.brain === 'guard'
@@ -79,7 +80,10 @@ export const npcsFeature: Feature = {
             ? street.slice(2)
             : street.slice(def.brain === 'townsfolk' ? 0 : 1);
       if (!pool.length) continue;
-      for (let i = 0; i < def.cap; i++) spawn(def, pool[i % pool.length]!);
+      for (let i = 0; i < def.cap; i++) {
+        const k = def.brain === 'townsfolk' ? town++ : i;
+        spawn(def, pool[k % pool.length]!);
+      }
     }
     for (const g of zones.filter((z) => z.kind === 'guard')) {
       const chest = new Chest(ctx, g.x, g.z + 1.5, (at) => {
@@ -131,11 +135,16 @@ export const npcsFeature: Feature = {
   },
 };
 
+/** How long one townsperson's line stays up before the next one may speak (s). */
+const TALK_TIME = 3.5;
+
 /** Speech bubbles over NPC heads (HTML, projected each frame). */
 class Bubbles {
   private readonly ctx: GameContext;
   private readonly layer: HTMLDivElement;
-  private readonly live = new Map<Npc, { el: HTMLDivElement; until: number }>();
+  private readonly live = new Map<Npc, { el: HTMLDivElement; until: number; talk: boolean }>();
+  /** Townsfolk lines wait their turn: one at a time, so a crowd never talks over itself. */
+  private readonly queue: { npc: Npc; html: string; seconds: number }[] = [];
   private readonly v = new Vector3();
   private readonly out = new Vector3();
 
@@ -147,16 +156,30 @@ class Bubbles {
   }
 
   say(npc: Npc, html: string, seconds: number): void {
+    const talk = !html.includes('bang');
+    if (talk) {
+      const busy = [...this.live.values()].some((b) => b.talk);
+      if (busy || this.queue.length) {
+        if (!this.queue.some((q) => q.npc === npc) && !this.live.get(npc)?.talk)
+          this.queue.push({ npc, html, seconds });
+        return;
+      }
+    }
+    this.show(npc, html, talk ? Math.min(seconds, TALK_TIME) : seconds, talk);
+  }
+
+  private show(npc: Npc, html: string, seconds: number, talk: boolean): void {
     let b = this.live.get(npc);
     if (!b) {
       const el = document.createElement('div');
       el.className = 'npc-bubble';
       this.layer.appendChild(el);
-      b = { el, until: 0 };
+      b = { el, until: 0, talk };
       this.live.set(npc, b);
     }
     b.el.innerHTML = html;
-    b.el.classList.toggle('alert', html.includes('bang'));
+    b.talk = talk;
+    b.el.classList.toggle('alert', !talk);
     b.until = performance.now() + seconds * 1000;
   }
 
@@ -169,6 +192,16 @@ class Bubbles {
     const sx = this.layer.clientWidth / w;
     const sy = this.layer.clientHeight / h;
     const now = performance.now();
+    // Next in line speaks once nobody else is talking (skipping anyone who left).
+    if (![...this.live.values()].some((b) => b.talk && now <= b.until)) {
+      while (this.queue.length) {
+        const q = this.queue.splice(Math.floor(Math.random() * this.queue.length), 1)[0]!; // random turn
+        if (q.npc.active && q.npc.state === 'talk') {
+          this.show(q.npc, q.html, Math.min(q.seconds, TALK_TIME), true);
+          break;
+        }
+      }
+    }
     for (const [npc, b] of this.live) {
       if (now > b.until || !npc.active || npc.state === 'dead') {
         b.el.remove();
@@ -176,7 +209,7 @@ class Bubbles {
         continue;
       }
       const p: Vec3 = npc.position();
-      this.v.set(p.x, p.y + npc.def.height * 0.75, p.z);
+      this.v.set(p.x, p.y - 0.85 + npc.def.height + 0.8, p.z); // above the head (and the friendly gem)
       Vector3.ProjectToRef(this.v, Matrix.IdentityReadOnly, m, vp, this.out);
       b.el.hidden = this.out.z < 0 || this.out.z > 1;
       b.el.style.transform = `translate(${this.out.x * sx}px, ${this.out.y * sy}px)`;

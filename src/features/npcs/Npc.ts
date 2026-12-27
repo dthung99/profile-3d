@@ -1,7 +1,11 @@
 import type { Collider, KinematicCharacterController, RigidBody, World } from '@dimforge/rapier3d-compat';
 import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { RAPIER, damp, turnTowards, type HitInfo, type Hittable, type Models, type Vec3 } from '../../engine/index.ts';
 import { ENEMY_PREFIX } from '../../contracts/game.ts';
@@ -77,6 +81,8 @@ export class Npc implements Hittable {
   private readonly clips = new Map<string, AnimationGroup>();
   private readonly meshes: AbstractMesh[];
   private current: AnimationGroup | null = null;
+  /** Friendly marker over townsfolk heads (can't be attacked). */
+  private marker: AbstractMesh | null = null;
 
   constructor(
     n: number,
@@ -100,6 +106,11 @@ export class Npc implements Hittable {
     const name = `npc-${n}`;
     const model = models.spawnSync(def.model, name, { height: def.height, clone: true });
     this.root = model.root;
+    if (def.brain === 'townsfolk') {
+      this.marker = friendlyGem(this.root.getScene()).createInstance(`npc-gem-${n}`);
+      this.marker.parent = this.root;
+      this.marker.position.y = def.height + 0.45;
+    }
     this.meshes = model.meshes;
     for (const m of this.meshes) {
       m.alwaysSelectAsActiveMesh = false; // rest-pose bounds are close enough to cull by
@@ -228,13 +239,12 @@ export class Npc implements Hittable {
 
     if (d.brain === 'townsfolk') {
       if (player && dist(player) < 3.2) {
-        if (this.state !== 'talk') {
-          this.set('talk');
-          if (performance.now() - this.lineAt > 8000 && d.lines?.length) {
-            this.lineAt = performance.now();
-            this.lineIndex = (this.lineIndex + 1) % d.lines.length;
-            w.say(this, d.lines[this.lineIndex]!, 5);
-          }
+        if (this.state !== 'talk') this.set('talk');
+        // A line now and then while you stay (the bubbles take turns in a crowd).
+        if (performance.now() - this.lineAt > 9000 + Math.random() * 4000 && d.lines?.length) {
+          this.lineAt = performance.now();
+          this.lineIndex = (this.lineIndex + 1) % d.lines.length;
+          w.say(this, d.lines[this.lineIndex]!, 5);
         }
         return { speed: 0, face: player };
       }
@@ -311,6 +321,11 @@ export class Npc implements Hittable {
 
   // ---- Look (every frame) ----
   render(): void {
+    if (this.marker) {
+      const t = performance.now() / 1000 + this.lineIndex;
+      this.marker.position.y = this.def.height + 0.45 + Math.sin(t * 2.2) * 0.08;
+      this.marker.rotation.y = t * 1.6;
+    }
     const p = this.body.translation();
     this.root.position.set(p.x, p.y - HALF - RADIUS, p.z);
     this.root.rotation.y = this.yaw;
@@ -357,4 +372,21 @@ export class Npc implements Hittable {
     this.root.dispose(false, false);
     this.world.removeRigidBody(this.body);
   }
+}
+
+/** One shared green gem (instanced per townsperson): the RPG "friendly" marker. */
+let gem: Mesh | null = null;
+function friendlyGem(scene: Scene): Mesh {
+  if (gem && !gem.isDisposed()) return gem;
+  gem = CreatePolyhedron('npc-friendly-gem', { type: 1, size: 0.14 }, scene);
+  gem.scaling.y = 1.5;
+  const m = new StandardMaterial('npc-friendly-gem', scene);
+  m.diffuseColor = Color3.FromHexString('#3ddc63');
+  m.emissiveColor = Color3.FromHexString('#1f9e3a');
+  m.disableLighting = false;
+  m.specularColor = new Color3(0.6, 1, 0.7);
+  gem.material = m;
+  gem.isPickable = false;
+  gem.isVisible = false; // only the instances show
+  return gem;
 }

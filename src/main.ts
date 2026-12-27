@@ -6,6 +6,7 @@ import { propsFeature } from './features/props/index.ts';
 import { gearFeature } from './features/gear/index.ts';
 import { godFeature } from './features/god/index.ts';
 import { npcsFeature } from './features/npcs/index.ts';
+import { fxFeature } from './features/fx/index.ts';
 
 const loading = document.querySelector<HTMLElement>('#loading');
 const debug = new URLSearchParams(location.search).has('debug');
@@ -14,7 +15,15 @@ startGame({
   canvas: document.querySelector<HTMLCanvasElement>('#game')!,
   hud: debug ? document.querySelector<HTMLElement>('#status') : null,
   // Order matters: the city adds markers and zones that the others read.
-  features: [cityFeature(), propsFeature, gearFeature, npcsFeature, godFeature, playerFeature({ spawn: SPAWN })],
+  features: [
+    cityFeature(),
+    fxFeature,
+    propsFeature,
+    gearFeature,
+    npcsFeature,
+    godFeature,
+    playerFeature({ spawn: SPAWN }),
+  ],
   onReady: () => loading?.classList.add('done'),
 })
   .then((ctx) => {

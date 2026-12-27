@@ -10,10 +10,23 @@ import {
 } from '../../engine/index.ts';
 import type { Loadout, Mods } from '../../contracts/game.ts';
 import type { PlayerInput } from './input.ts';
+import { MOVES, POUND, type MoveId } from './moves.ts';
 import { PLAYER as P } from './tuning.ts';
 
 export type PlayerState =
-  'idle' | 'walk' | 'run' | 'air' | 'dash' | 'punch' | 'swing' | 'hitstun' | 'knockdown' | 'getup' | 'dead';
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'air'
+  | 'dash'
+  | 'punch'
+  | 'swing'
+  | 'heavy'
+  | 'move'
+  | 'hitstun'
+  | 'knockdown'
+  | 'getup'
+  | 'dead';
 
 /** Everything a view needs to draw the character. */
 export interface PlayerSnapshot {
@@ -30,6 +43,9 @@ export interface PlayerSnapshot {
   floating: boolean;
   /** The equipped weapon's swing, while swinging. */
   move: string | null;
+  /** The bare-hands move (state 'move'), and whether a ground pound is still diving. */
+  special: MoveId | null;
+  diving: boolean;
 }
 
 const FREE_STATES: ReadonlySet<PlayerState> = new Set(['idle', 'walk', 'run', 'air']);
@@ -45,6 +61,9 @@ export class PlayerSim implements Hittable {
   state: PlayerState = 'idle';
   stateTime = 0;
   combo = 0; // 1..3 while punching
+  /** The punch reached its hit moment this tick / where it landed (the feature draws them, then clears). */
+  punchFired = false;
+  readonly landed: { x: number; y: number; z: number }[] = [];
   yaw = 0;
   grounded = false;
 
@@ -54,6 +73,13 @@ export class PlayerSim implements Hittable {
   hp: number = P.hearts;
   /** A weapon swing reached its hit moment this tick (the feature emits it, then clears it). */
   swingFired = false;
+  /** The heavy attack reached its hit moment this tick (with or without a weapon). */
+  heavyFired = false;
+  /** Current bare-hands move, and the one whose hit moment was reached this tick. */
+  special: MoveId | null = null;
+  moveFired: MoveId | null = null;
+  private diving = false;
+  private airSpun = false;
   /** Blocked a hit with the shield this tick. */
   shieldPopped = false;
   /** Wings stamina 0..1. */
@@ -65,12 +91,15 @@ export class PlayerSim implements Hittable {
   private shieldCooldown = 0;
   private regenTime = 0;
   private airJumps = 0;
+  private heavyCooldown = 0;
   private airDashes = 0;
   private hoverLeft = 0;
   private floating = false;
   private jumpHeld = false;
 
   private vx = 0;
+  /** Seconds left of a grappling-hook zip (no friction, no gravity). */
+  private zipLeft = 0;
   private vy = 0;
   private vz = 0;
   private comboQueued = false;
@@ -137,9 +166,20 @@ export class PlayerSim implements Hittable {
     this.invuln = 2;
   }
 
-  /** Add velocity (grappling hook, blasts). */
-  impulse(x: number, y: number, z: number): void {
+  /**
+   * Add velocity (blasts). With `hold` seconds it's a zip instead (grappling hook):
+   * the velocity is set, and no friction or gravity slows it until it runs out or hits something.
+   */
+  impulse(x: number, y: number, z: number, hold = 0): void {
     if (this.state === 'dead') return;
+    if (hold > 0) {
+      this.vx = x;
+      this.vz = z;
+      this.vy = y;
+      this.zipLeft = hold;
+      this.grounded = false;
+      return;
+    }
     this.vx += x;
     this.vz += z;
     if (y) {
@@ -151,13 +191,25 @@ export class PlayerSim implements Hittable {
   // ---- Simulation ----
   step(input: PlayerInput, dt: number): void {
     this.stateTime += dt;
+    if (this.zipLeft > 0) {
+      this.zipLeft -= dt;
+      if (this.zipLeft <= 0) {
+        // Arrived: brake, so the zip doesn't overshoot.
+        this.zipLeft = 0;
+        this.vx *= 0.2;
+        this.vz *= 0.2;
+        this.vy = Math.min(this.vy, 2);
+      }
+    }
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    this.heavyCooldown = Math.max(0, this.heavyCooldown - dt);
     this.invuln = Math.max(0, this.invuln - dt);
     this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
     this.hp = Math.min(this.hp, this.maxHp);
     if (this.grounded) {
       this.airDashes = 0;
       this.airJumps = 0;
+      this.airSpun = false;
       this.hoverLeft = this.mods.hover ?? 0;
       this.stamina = Math.min(1, this.stamina + dt / 2);
     }
@@ -174,9 +226,11 @@ export class PlayerSim implements Hittable {
     this.floating = false;
 
     if (FREE_STATES.has(this.state)) this.stepFree(input, dt);
-    else if (this.state === 'dash') this.stepDash();
+    else if (this.state === 'dash') this.stepDash(input);
+    else if (this.state === 'move') this.stepMove(dt);
     else if (this.state === 'punch') this.stepPunch(input, dt);
     else if (this.state === 'swing') this.stepSwing(dt);
+    else if (this.state === 'heavy') this.stepHeavy(dt);
     else this.stepReaction(dt);
 
     this.move(dt);
@@ -194,7 +248,9 @@ export class PlayerSim implements Hittable {
       combo: this.combo,
       blink: this.invuln > 0 && this.state !== 'dead',
       floating: this.floating,
-      move: this.state === 'swing' ? (this.weapon?.move ?? null) : null,
+      move: this.state === 'swing' || this.state === 'heavy' ? (this.weapon?.move ?? null) : null,
+      special: this.state === 'move' ? this.special : null,
+      diving: this.state === 'move' && this.diving,
     };
   }
 
@@ -202,6 +258,7 @@ export class PlayerSim implements Hittable {
     this.body.setTranslation(pos, true);
     this.body.setNextKinematicTranslation(pos);
     this.vx = this.vy = this.vz = 0;
+    this.zipLeft = 0;
     this.yaw = yaw;
     this.setState('idle');
   }
@@ -220,8 +277,10 @@ export class PlayerSim implements Hittable {
     const tx = moving ? (input.moveX / len) * speed : 0;
     const tz = moving ? (input.moveZ / len) * speed : 0;
     const accel = this.grounded ? P.groundAccel : P.airAccel * (this.mods.glide || this.mods.fly ? 2 : 1);
-    this.vx = damp(this.vx, tx, accel, dt);
-    this.vz = damp(this.vz, tz, accel, dt);
+    if (this.zipLeft <= 0) {
+      this.vx = damp(this.vx, tx, accel, dt);
+      this.vz = damp(this.vz, tz, accel, dt);
+    }
     if (moving) this.yaw = turnTowards(this.yaw, Math.atan2(input.moveX, input.moveZ), P.turnSpeed * dt);
 
     this.jumpHeld = input.jumpHeld || input.jump;
@@ -240,6 +299,10 @@ export class PlayerSim implements Hittable {
     if (input.dash && this.dashCooldown === 0 && (this.grounded || this.airDashes < maxAirDashes)) {
       return this.startDash(moving ? Math.atan2(input.moveX, input.moveZ) : this.yaw);
     }
+    // Moving or in the air: a move for the situation (see moves.ts).
+    const pick = this.pickMove(input);
+    if (pick) return this.startMove(pick);
+    if (input.heavy && this.heavyCooldown === 0 && (this.grounded || this.weapon)) return this.startHeavy();
     if (input.attack && this.weapon) return this.startSwing();
     if (this.grounded && input.attack) return this.startPunch(1);
 
@@ -286,9 +349,154 @@ export class PlayerSim implements Hittable {
     }
   }
 
+  /** Which situational move C / X means right now (null = the normal punch / heavy / weapon). */
+  private pickMove(input: PlayerInput): MoveId | null {
+    if (!input.attack && !input.heavy) return null;
+    const heavy = input.heavy;
+    if (heavy && this.heavyCooldown > 0) return null;
+    // Ground pound works with any weapon; the rest are bare hands.
+    if (heavy && !this.grounded && this.state !== 'dash') return 'groundPound';
+    if (this.weapon) return null;
+    if (this.state === 'dash') return heavy ? 'dashHeavy' : 'dashStrike';
+    if (!this.grounded) return this.airSpun ? null : 'airSpin';
+    if (this.state === 'run') return heavy ? 'runHeavy' : 'runStrike';
+    return null;
+  }
+
+  private startMove(id: MoveId): void {
+    const m = MOVES[id];
+    this.setState('move');
+    this.special = id;
+    this.fired = false;
+    this.hitThisSwing.clear();
+    this.hitThisSwing.add(this.id);
+    if (m.lift !== undefined) this.vy = m.lift;
+    if (id === 'airSpin') this.airSpun = true;
+    this.diving = id === 'groundPound';
+    if (this.diving) this.vx = this.vz = this.vy = 0;
+    // Soft auto-aim for forward moves.
+    if (m.reach > 0) {
+      const me = this.position();
+      const t = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange, P.aimAngle * 0.7, this.id);
+      if (t) {
+        const q = t.position();
+        const yaw = Math.atan2(q.x - me.x, q.z - me.z);
+        const speed = Math.hypot(this.vx, this.vz);
+        this.yaw = yaw;
+        this.vx = Math.sin(yaw) * speed;
+        this.vz = Math.cos(yaw) * speed;
+      }
+    }
+  }
+
+  private stepMove(dt: number): void {
+    const id = this.special!;
+    const m = MOVES[id];
+    if (this.diving) {
+      // Ground pound: hang, then dive until we land (the move's clock starts on landing).
+      this.vx = this.vz = 0;
+      this.vy = this.stateTime < POUND.hang ? 0.5 : -POUND.dive;
+      if (this.grounded && this.stateTime > POUND.hang) {
+        this.diving = false;
+        this.stateTime = 0;
+      } else return;
+    }
+    const t = this.stateTime;
+    this.vx = damp(this.vx, 0, m.friction, dt);
+    this.vz = damp(this.vz, 0, m.friction, dt);
+    if (!this.fired && t >= m.from) {
+      this.fired = true;
+      this.moveFired = id;
+      if (m.boost) {
+        this.vx = Math.sin(this.yaw) * m.boost;
+        this.vz = Math.cos(this.yaw) * m.boost;
+      }
+    }
+    if (t >= m.from && t <= m.to) {
+      const me = this.position();
+      const c = { x: me.x + Math.sin(this.yaw) * m.reach, y: me.y, z: me.z + Math.cos(this.yaw) * m.reach };
+      for (const target of this.sim.hits.sphere(c, m.radius, this.hitThisSwing)) {
+        this.hitThisSwing.add(target.id);
+        const tp = target.position();
+        this.landed.push({ x: tp.x, y: tp.y, z: tp.z });
+        const dx = tp.x - me.x;
+        const dz = tp.z - me.z;
+        const d = Math.hypot(dx, dz) || 1;
+        target.onHit({
+          attackerId: this.id,
+          dirX: dx / d,
+          dirZ: dz / d,
+          force: m.force,
+          damage: m.damage,
+          knockdown: m.knockdown ?? false,
+        });
+      }
+    }
+    if (t >= m.duration) {
+      if (m.heavy) this.heavyCooldown = P.heavy.cooldown;
+      this.setState(this.grounded ? 'idle' : 'air');
+    }
+  }
+
+  /** Heavy attack: aim, wind up (slowed), then a forward hop and one big hit. */
+  private startHeavy(): void {
+    this.setState('heavy');
+    this.fired = false;
+    this.hitThisSwing.clear();
+    this.hitThisSwing.add(this.id);
+    const me = this.position();
+    const target = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange * 1.3, P.aimAngle, this.id);
+    if (target) {
+      const t = target.position();
+      this.yaw = Math.atan2(t.x - me.x, t.z - me.z);
+    }
+  }
+
+  private stepHeavy(dt: number): void {
+    const H = P.heavy;
+    const t = this.stateTime;
+    if (this.grounded) {
+      this.vx = damp(this.vx, 0, t < H.windup ? 14 : 8, dt);
+      this.vz = damp(this.vz, 0, t < H.windup ? 14 : 8, dt);
+    }
+    if (!this.fired && t >= H.windup) {
+      this.fired = this.heavyFired = true;
+      if (this.weapon) this.swingFired = true;
+      else {
+        this.vx = Math.sin(this.yaw) * H.lunge;
+        this.vz = Math.cos(this.yaw) * H.lunge;
+      }
+    }
+    // Bare hands: a big slam in front of you.
+    if (!this.weapon && t >= H.windup && t <= H.activeTo) {
+      const me = this.position();
+      const center = { x: me.x + Math.sin(this.yaw) * H.reach, y: me.y, z: me.z + Math.cos(this.yaw) * H.reach };
+      for (const target of this.sim.hits.sphere(center, H.hitRadius, this.hitThisSwing)) {
+        this.hitThisSwing.add(target.id);
+        const tp = target.position();
+        this.landed.push({ x: tp.x, y: tp.y, z: tp.z });
+        const dx = tp.x - me.x;
+        const dz = tp.z - me.z;
+        const d = Math.hypot(dx, dz) || 1;
+        target.onHit({
+          attackerId: this.id,
+          dirX: dx / d,
+          dirZ: dz / d,
+          force: H.force,
+          damage: H.damage,
+          knockdown: true,
+        });
+      }
+    }
+    if (t >= H.duration) {
+      this.heavyCooldown = H.cooldown;
+      this.setState(this.grounded ? 'idle' : 'air');
+    }
+  }
+
   private stepSwing(dt: number): void {
     const time = this.weapon?.time ?? 0.4;
-    if (this.grounded) {
+    if (this.grounded && this.zipLeft <= 0) {
       this.vx = damp(this.vx, 0, 12, dt);
       this.vz = damp(this.vz, 0, 12, dt);
     }
@@ -296,7 +504,9 @@ export class PlayerSim implements Hittable {
     if (this.stateTime >= time) this.setState(this.grounded ? 'idle' : 'air');
   }
 
-  private stepDash(): void {
+  private stepDash(input: PlayerInput): void {
+    const pick = this.pickMove(input);
+    if (pick) return this.startMove(pick);
     if (this.stateTime < P.dash.duration) return;
     this.vx *= P.dash.endSpeedKeep;
     this.vz *= P.dash.endSpeedKeep;
@@ -331,6 +541,7 @@ export class PlayerSim implements Hittable {
     if (input.attack && this.combo < 3) this.comboQueued = true;
 
     if (t >= P.punch.activeFrom && t <= P.punch.activeTo) {
+      if (t - dt < P.punch.activeFrom) this.punchFired = true;
       const me = this.position();
       const fx = Math.sin(this.yaw);
       const fz = Math.cos(this.yaw);
@@ -338,6 +549,7 @@ export class PlayerSim implements Hittable {
       for (const target of this.sim.hits.sphere(center, P.punch.hitRadius, this.hitThisSwing)) {
         this.hitThisSwing.add(target.id);
         const tp = target.position();
+        this.landed.push({ x: tp.x, y: tp.y, z: tp.z });
         const dx = tp.x - me.x;
         const dz = tp.z - me.z;
         const d = Math.hypot(dx, dz) || 1;
@@ -404,9 +616,11 @@ export class PlayerSim implements Hittable {
   // ---- Physics ----
   private move(dt: number): void {
     if (this.mods.noclip && this.state !== 'dead') return this.moveGhost(dt);
-    if (this.state === 'dash')
+    if (this.state === 'dash' || (this.state === 'move' && this.special?.startsWith('dash')))
       this.vy = 0; // dashes fly straight
-    else this.fall(dt);
+    else if (this.state === 'move' && this.diving) {
+      /* the dive sets vy itself */
+    } else this.fall(dt);
     this.controller.computeColliderMovement(this.collider, { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt });
     const m = this.controller.computedMovement();
     this.grounded = this.controller.computedGrounded();
@@ -437,6 +651,7 @@ export class PlayerSim implements Hittable {
 
   /** Gravity: stronger on the way down, and on the way up once jump is let go (short hop). */
   private fall(dt: number): void {
+    if (this.zipLeft > 0) return;
     let g: number = P.gravity;
     if (this.floating) g = P.floatGravity;
     else if (this.vy < 0) g *= P.fallMul;

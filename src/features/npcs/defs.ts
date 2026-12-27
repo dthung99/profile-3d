@@ -98,12 +98,16 @@ export const NPCS: NpcDef[] = [
     windup: 1,
     cooldown: 1,
     coins: 0,
-    cap: 3,
+    cap: 1,
     height: 1.75,
+    // The knight: combat and safety.
     lines: [
-      'Press <kbd>K</kbd> to become a god. Trust me, it’s fun.',
       'Skeletons can’t follow you indoors. Or onto the plaza.',
+      'Watch for the <b>!</b> over a skeleton: that’s your cue to dodge.',
+      'Double-tap an arrow to run. <kbd>Z</kbd> to dash out of trouble.',
+      'Lost all your hearts? No worries: you just become a ghost for a bit.',
       'That guard at the end of the street sits on a treasure chest…',
+      'The pale ones only fight back. The mages? They hunt you.',
     ],
   },
   {
@@ -117,12 +121,16 @@ export const NPCS: NpcDef[] = [
     windup: 1,
     cooldown: 1,
     coins: 0,
-    cap: 2,
+    cap: 1,
     height: 1.95,
+    // The mage: badges, secrets and god view.
     lines: [
+      'Press <kbd>K</kbd> to become a god. Trust me, it’s fun.',
       'Smash the floating logos inside the houses: each one is a badge.',
+      'Rare gear costs badges as well as coins. Collect them all!',
       'The graduation cap makes logos glow through walls.',
       'I heard something buzzing in a basement down the street…',
+      'In god view, click any glowing ring to read it.',
     ],
   },
   {
@@ -136,12 +144,16 @@ export const NPCS: NpcDef[] = [
     windup: 1,
     cooldown: 1,
     coins: 0,
-    cap: 2,
+    cap: 1,
     height: 1.7,
+    // The villager: coins and shopping.
     lines: [
-      'Break crates for coins. The stall sells Rocket sneakers!',
-      'Double-tap an arrow to run. <kbd>Z</kbd> to dash out of trouble.',
+      'Break crates and barrels for coins.',
+      'The stall on the plaza sells Rocket sneakers: double jump!',
       'A sneaky skeleton with a coin bag runs away. Catch it!',
+      'Press <kbd>I</kbd> to open your bag and change gear.',
+      'A cat companion picks up coins for you. Cute <i>and</i> useful.',
+      'Walk up to a glowing ring and press <kbd>Enter</kbd> to read it.',
     ],
   },
 ];
