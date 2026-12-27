@@ -44,4 +44,13 @@ export const PLAYER = {
   getup: 0.5,
   knockFriction: 5,
   knockLift: 4, // upward pop on knockdown
+
+  // Hearts and equipment
+  hearts: 5,
+  invuln: 1.2, // seconds of blinking after a hit
+  shieldEvery: 10, // wizard hat
+  regenEvery: 12, // heart amulet: seconds per heart
+  glideFall: 2.2, // cape: max fall speed
+  flySpeed: 7, // wings: climb speed
+  flyTime: 3, // wings: seconds of stamina
 } as const;

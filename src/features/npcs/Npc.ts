@@ -1,0 +1,360 @@
+import type { Collider, KinematicCharacterController, RigidBody, World } from '@dimforge/rapier3d-compat';
+import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { RAPIER, damp, turnTowards, type HitInfo, type Hittable, type Models, type Vec3 } from '../../engine/index.ts';
+import { ENEMY_PREFIX } from '../../contracts/game.ts';
+import type { NpcDef } from './defs.ts';
+
+type State = 'idle' | 'wander' | 'chase' | 'windup' | 'recover' | 'hurt' | 'frozen' | 'flee' | 'home' | 'talk' | 'dead';
+
+/** What an NPC can ask of the world (the feature answers). */
+export interface NpcWorld {
+  /** The player, if it may be attacked right now (alive, not in a safe zone). */
+  prey(): Vec3 | null;
+  /** The player's position, whatever the mode (townsfolk look at you, thieves run). */
+  player(): Vec3 | null;
+  /** Hit the player if it's within `radius` of `at`. */
+  strike(at: Vec3, radius: number, damage: number, dirX: number, dirZ: number): void;
+  drop(at: Vec3, coins: number): void;
+  say(npc: Npc, html: string, seconds: number): void;
+  isSafe(x: number, z: number): boolean;
+}
+
+const RADIUS = 0.35;
+const HALF = 0.5;
+const GRAVITY = 25;
+const ATTACK_RANGE = 1.5;
+const HUNT_RANGE = 70;
+const AGGRO_TIME = 12;
+const CLIPS: Partial<Record<State, { clip: string; loop: boolean }>> = {
+  idle: { clip: 'Idle', loop: true },
+  talk: { clip: 'Idle', loop: true },
+  wander: { clip: 'Walking_A', loop: true },
+  home: { clip: 'Walking_A', loop: true },
+  chase: { clip: 'Running_A', loop: true },
+  flee: { clip: 'Running_A', loop: true },
+  recover: { clip: 'Idle', loop: true },
+  hurt: { clip: 'Hit_A', loop: false },
+  dead: { clip: 'Death_A', loop: false },
+};
+const FLASH = new Color3(1, 1, 1);
+const ICE = new Color3(0.45, 0.8, 1);
+const ANGRY = new Color3(1, 0.25, 0.2);
+
+/** One street character: a small kinematic body, a brain and an animated KayKit model. */
+export class Npc implements Hittable {
+  readonly id: string;
+  readonly radius = RADIUS + 0.1;
+  readonly halfHeight = HALF + RADIUS;
+  readonly def: NpcDef;
+  readonly root: TransformNode;
+  home: { x: number; z: number; r: number };
+  state: State = 'idle';
+  hp: number;
+  /** Paused far from the camera (no sim, hidden). */
+  active = true;
+  /** Dead long enough: the feature may remove it. */
+  gone = false;
+
+  private t = 0;
+  private yaw = Math.random() * 6.28;
+  private vx = 0;
+  private vy = 0;
+  private vz = 0;
+  private goal: { x: number; z: number } | null = null;
+  private aggro = 0;
+  private cooldown = 0;
+  private stun = 0;
+  private flash = 0;
+  private lineAt = -1e9;
+  private lineIndex = Math.floor(Math.random() * 3);
+  private readonly body: RigidBody;
+  private readonly collider: Collider;
+  private readonly controller: KinematicCharacterController;
+  private readonly world: World;
+  private readonly clips = new Map<string, AnimationGroup>();
+  private readonly meshes: AbstractMesh[];
+  private current: AnimationGroup | null = null;
+
+  constructor(
+    n: number,
+    def: NpcDef,
+    pos: Vec3,
+    home: { x: number; z: number; r: number },
+    models: Models,
+    world: World,
+    controller: KinematicCharacterController,
+  ) {
+    this.id = `${def.brain === 'townsfolk' ? 'npc-' : ENEMY_PREFIX}${def.id}-${n}`;
+    this.def = def;
+    this.hp = def.hp;
+    this.home = home;
+    this.world = world;
+    this.controller = controller;
+    this.body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(pos.x, pos.y + HALF + RADIUS, pos.z),
+    );
+    this.collider = world.createCollider(RAPIER.ColliderDesc.capsule(HALF, RADIUS), this.body);
+    const name = `npc-${n}`;
+    const model = models.spawnSync(def.model, name, { height: def.height, clone: true });
+    this.root = model.root;
+    this.meshes = model.meshes;
+    for (const m of this.meshes) {
+      m.alwaysSelectAsActiveMesh = false; // rest-pose bounds are close enough to cull by
+      m.isPickable = false;
+      m.overlayAlpha = 0.6;
+    }
+    for (const g of model.animations) {
+      g.stop();
+      this.clips.set(g.name.slice(name.length + 1), g);
+    }
+    this.play('Idle', true);
+  }
+
+  // ---- Hittable ----
+  position(): Vec3 {
+    return this.body.translation();
+  }
+
+  canBeHit(): boolean {
+    return this.def.brain !== 'townsfolk' && this.state !== 'dead' && this.active;
+  }
+
+  /** Set by the feature: called when this NPC dies. */
+  onDeath: () => void = () => {};
+  /** Set by the feature: hit by the player. */
+  onHurt: () => void = () => {};
+
+  onHit(hit: HitInfo): void {
+    if (!this.canBeHit()) return;
+    this.hp -= hit.damage;
+    this.vx = hit.dirX * hit.force;
+    this.vz = hit.dirZ * hit.force;
+    if (hit.knockdown) this.vy = 5;
+    this.flash = 0.15;
+    this.aggro = AGGRO_TIME;
+    this.onHurt();
+    if (this.hp <= 0) {
+      this.set('dead');
+      this.onDeath();
+      return;
+    }
+    if (hit.stun) {
+      this.stun = hit.stun;
+      this.set('frozen');
+    } else if (hit.damage >= 0.5) this.set('hurt');
+  }
+
+  // ---- Brain + movement (fixed tick) ----
+  step(dt: number, w: NpcWorld): void {
+    this.t += dt;
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    this.flash = Math.max(0, this.flash - dt);
+    this.aggro = Math.max(0, this.aggro - dt);
+    const me = this.position();
+    const d = this.def;
+    let speed = 0;
+    let face: { x: number; z: number } | null = null;
+
+    switch (this.state) {
+      case 'dead':
+        if (this.t > 4) this.gone = true;
+        break;
+      case 'frozen':
+        this.stun -= dt;
+        if (this.stun <= 0) this.set('chase');
+        break;
+      case 'hurt':
+        if (this.t > 0.4) this.set(d.brain === 'thief' ? 'flee' : 'chase');
+        break;
+      case 'windup': {
+        const prey = w.prey();
+        if (prey) face = prey;
+        if (this.t >= d.windup) {
+          const fx = Math.sin(this.yaw);
+          const fz = Math.cos(this.yaw);
+          w.strike({ x: me.x + fx * 0.9, y: me.y, z: me.z + fz * 0.9 }, 1.0, d.damage, fx, fz);
+          this.cooldown = d.cooldown;
+          this.set('recover');
+        }
+        break;
+      }
+      case 'recover':
+        if (this.t > 0.6) this.set('chase');
+        break;
+      default:
+        ({ speed, face } = this.think(dt, me, w));
+    }
+
+    // Steer
+    let tx = 0,
+      tz = 0;
+    if (face && speed > 0) {
+      const dx = face.x - me.x;
+      const dz = face.z - me.z;
+      const len = Math.hypot(dx, dz) || 1;
+      tx = (dx / len) * speed;
+      tz = (dz / len) * speed;
+    }
+    const busy = this.state === 'hurt' || this.state === 'dead' || this.state === 'frozen';
+    if (!busy) {
+      this.vx = damp(this.vx, tx, 8, dt);
+      this.vz = damp(this.vz, tz, 8, dt);
+    } else {
+      this.vx = damp(this.vx, 0, 4, dt);
+      this.vz = damp(this.vz, 0, 4, dt);
+    }
+    if (face && this.state !== 'frozen' && this.state !== 'dead') {
+      this.yaw = turnTowards(this.yaw, Math.atan2(face.x - me.x, face.z - me.z), 10 * dt);
+    }
+    this.vy -= GRAVITY * dt;
+    this.controller.computeColliderMovement(this.collider, { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt });
+    const m = this.controller.computedMovement();
+    if (this.controller.computedGrounded() && this.vy < 0) this.vy = 0;
+    const next = { x: me.x + m.x, y: me.y + m.y, z: me.z + m.z };
+    if (next.y < -10) Object.assign(next, { x: this.home.x, y: 1, z: this.home.z });
+    this.body.setNextKinematicTranslation(next);
+  }
+
+  /** The free states: decide where to go and how fast. */
+  private think(dt: number, me: Vec3, w: NpcWorld): { speed: number; face: { x: number; z: number } | null } {
+    const d = this.def;
+    const prey = w.prey();
+    const player = w.player();
+    const dist = (p: Vec3 | { x: number; z: number } | null) => (p ? Math.hypot(p.x - me.x, p.z - me.z) : Infinity);
+    const homeDist = dist(this.home);
+
+    if (d.brain === 'townsfolk') {
+      if (player && dist(player) < 3.2) {
+        if (this.state !== 'talk') {
+          this.set('talk');
+          if (performance.now() - this.lineAt > 8000 && d.lines?.length) {
+            this.lineAt = performance.now();
+            this.lineIndex = (this.lineIndex + 1) % d.lines.length;
+            w.say(this, d.lines[this.lineIndex]!, 5);
+          }
+        }
+        return { speed: 0, face: player };
+      }
+      if (this.state === 'talk') this.set('idle');
+      return this.wander(dt, me, d.walk);
+    }
+
+    if (d.brain === 'thief') {
+      if (player && dist(player) < 8 && !w.isSafe(me.x, me.z)) {
+        if (this.state !== 'flee') this.set('flee');
+        return { speed: d.run, face: { x: me.x * 2 - player.x, z: me.z * 2 - player.z } }; // away
+      }
+      if (this.state === 'flee') this.set('idle');
+      return this.wander(dt, me, d.walk);
+    }
+
+    // Hostile brains: should we fight?
+    let hunt = false;
+    if (prey && !w.isSafe(me.x, me.z)) {
+      const pd = dist(prey);
+      if (d.brain === 'hunter') hunt = pd < HUNT_RANGE;
+      else if (d.brain === 'neutral') hunt = this.aggro > 0 && pd < 22;
+      else if (d.brain === 'guard')
+        hunt =
+          dist({ x: prey.x, z: prey.z }) < 14 &&
+          Math.hypot(prey.x - this.home.x, prey.z - this.home.z) < this.home.r + 3;
+    }
+    if (hunt && prey) {
+      if (this.state !== 'chase') this.set('chase');
+      if (dist(prey) < ATTACK_RANGE && this.cooldown === 0 && Math.abs(prey.y - me.y) < 1.5) {
+        this.set('windup');
+        w.say(this, '<b class="bang">!</b>', d.windup);
+        return { speed: 0, face: prey };
+      }
+      return { speed: dist(prey) < ATTACK_RANGE ? 0 : d.run, face: prey };
+    }
+    if (this.state === 'chase') this.set(homeDist > this.home.r ? 'home' : 'idle');
+    if (this.state === 'home') {
+      if (homeDist < 1.5) this.set('idle');
+      return { speed: d.walk * 1.4, face: this.home };
+    }
+    if (d.brain === 'guard') {
+      // Stand watch near the chest, now and then a few steps.
+      return homeDist > 2.5 ? { speed: d.walk, face: this.home } : { speed: 0, face: null };
+    }
+    return this.wander(dt, me, d.walk);
+  }
+
+  /** Stroll between random spots around home, with pauses. */
+  private wander(_dt: number, me: Vec3, speed: number): { speed: number; face: { x: number; z: number } | null } {
+    if (this.state === 'idle') {
+      if (this.t > 2 + Math.random() * 3) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * this.home.r;
+        this.goal = { x: this.home.x + Math.cos(a) * r, z: this.home.z + Math.sin(a) * r };
+        this.set('wander');
+      }
+      return { speed: 0, face: null };
+    }
+    if (this.state !== 'wander') this.set('wander');
+    const g = this.goal ?? this.home;
+    if (Math.hypot(g.x - me.x, g.z - me.z) < 0.6 || this.t > 8) {
+      this.set('idle');
+      return { speed: 0, face: null };
+    }
+    return { speed, face: g };
+  }
+
+  private set(s: State): void {
+    if (s === this.state) return;
+    this.state = s;
+    this.t = 0;
+  }
+
+  // ---- Look (every frame) ----
+  render(): void {
+    const p = this.body.translation();
+    this.root.position.set(p.x, p.y - HALF - RADIUS, p.z);
+    this.root.rotation.y = this.yaw;
+    const c = CLIPS[this.state];
+    if (this.state === 'windup') {
+      const g = this.clips.get(this.def.id === 'minion' ? 'Unarmed_Melee_Attack_Punch_A' : '1H_Melee_Attack_Chop');
+      if (g && g !== this.current) {
+        this.current?.stop();
+        g.start(false, (g.to - g.from) / 60 / (this.def.windup + 0.25), g.from, g.to);
+        this.current = g;
+      }
+    } else if (this.state === 'frozen') {
+      if (this.current) this.current.speedRatio = 0;
+    } else if (c) {
+      if (this.current) this.current.speedRatio = 1;
+      this.play(c.clip, c.loop, this.state === 'chase' || this.state === 'flee' ? 1.1 : 1);
+    }
+    const color = this.state === 'frozen' ? ICE : this.flash > 0 ? FLASH : this.state === 'windup' ? ANGRY : null;
+    for (const m of this.meshes) {
+      m.renderOverlay = !!color && (this.state !== 'windup' || Math.floor(this.t * 10) % 2 === 0);
+      if (color) m.overlayColor = color;
+    }
+    if (this.state === 'dead' && this.t > 2.5) this.root.position.y -= (this.t - 2.5) * 0.8;
+  }
+
+  setActive(on: boolean): void {
+    if (on === this.active) return;
+    this.active = on;
+    this.root.setEnabled(on);
+    this.collider.setEnabled(on);
+    if (this.current) this.current.speedRatio = on ? 1 : 0;
+  }
+
+  private play(clip: string, loop: boolean, speed = 1): void {
+    const g = this.clips.get(clip);
+    if (!g || g === this.current) return;
+    this.current?.stop();
+    g.start(loop, speed, g.from, g.to);
+    this.current = g;
+  }
+
+  dispose(): void {
+    for (const g of this.clips.values()) g.dispose();
+    this.root.dispose(false, false);
+    this.world.removeRigidBody(this.body);
+  }
+}

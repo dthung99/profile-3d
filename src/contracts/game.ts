@@ -1,0 +1,118 @@
+/**
+ * The game's shared vocabulary: what features tell each other through ctx.state and ctx.bus.
+ * Plain types only. Add a key here, set it in one feature, read it in others: no imports between them.
+ */
+
+/** Equipment slots. Hand = what C does; companion follows you; charm = passive bonus. */
+export type Slot = 'head' | 'feet' | 'back' | 'hand' | 'companion' | 'charm';
+
+/**
+ * Numeric effects of everything equipped, summed. Missing = 0 (or ×1 for *Mul).
+ * The player, loot and city read these; the gear feature computes them.
+ */
+export interface Mods {
+  /** Extra jumps in the air (rocket sneakers). */
+  airJumps?: number;
+  /** Run and walk speed multiplier (speed boots). */
+  runMul?: number;
+  /** Jump height multiplier (spring boots). */
+  jumpMul?: number;
+  /** Hold jump while falling to float down (cape). */
+  glide?: number;
+  /** Seconds of hover while holding jump in the air (jetpack). */
+  hover?: number;
+  /** Extra dashes in the air. */
+  airDashes?: number;
+  /** Hold jump to fly up, uses stamina (wings). */
+  fly?: number;
+  /** Walk through walls (pet bug). */
+  noclip?: number;
+  /** Extra hearts. */
+  hearts?: number;
+  /** Blocks one hit every 10 s. */
+  shield?: number;
+  /** Regain a heart every 12 s / regen. */
+  regen?: number;
+  /** Coin pickup radius in meters (default 1.2). */
+  magnet?: number;
+  /** Coin multiplier (lucky clover: 1.5). */
+  coinMul?: number;
+  /** Tech logos glow through walls (graduation cap). */
+  xray?: number;
+}
+
+/** How the swing looks; the gear feature decides what it hits. */
+export type SwingMove = 'chop' | 'slice' | 'spin' | 'throw' | 'cast' | 'raise';
+
+export interface Loadout {
+  mods: Mods;
+  /** Equipped hand item: C swings it instead of punching. */
+  weapon: { id: string; move: SwingMove; time: number } | null;
+}
+
+/** A spot to jump to in god view. */
+export interface Place {
+  id: string;
+  label: string;
+  icon: string;
+  /** Sidebar section, e.g. "Street" or a house name. */
+  group: string;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export interface Zone {
+  x: number;
+  z: number;
+  r: number;
+}
+
+export type GameMode = 'play' | 'dead' | 'god';
+
+declare module '../engine/State.ts' {
+  interface GameState {
+    /** Set by gear. */
+    loadout: Loadout;
+    /** Set by player. */
+    hearts: { hp: number; max: number; shield: boolean };
+    /** Wings stamina 0..1, or null when not flying. Set by player. */
+    stamina: number | null;
+    /** Set by god view. */
+    mode: GameMode;
+    /** Set by city: sidebar targets in god view. */
+    places: Place[];
+    /** Set by city: no enemies here (plaza, store). Interiors are always safe. */
+    safeZones: Zone[];
+    /** Set by city: where enemies and townsfolk live. */
+    npcZones: (Zone & { kind: 'street' | 'guard' })[];
+    /** Set by npcs (setting): no enemies. */
+    peaceful: boolean;
+    /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
+    logos: { id: string; name: string }[];
+  }
+  interface GameEvents {
+    /** Ask the player to drop dead (god view key). */
+    'player.kill': void;
+    /** The player died (any cause). */
+    'player.dead': { cause: 'self' | 'hit' };
+    /** Stand up here (god view "Descend"). */
+    'player.revive': { x: number; z: number; yaw: number };
+    /** A weapon swing reached its hit moment. */
+    'player.attack': { x: number; y: number; z: number; yaw: number };
+    /** Push the player (grappling hook, explosions). Added to its velocity. */
+    'player.impulse': { x: number; y: number; z: number };
+    /** Spawn coins here (crate broken, enemy defeated). */
+    'loot.drop': { x: number; y: number; z: number; coins: number };
+    /** A tech logo was destroyed: its badge goes to the wallet. */
+    'badge.found': { id: string; name: string };
+    /** First-visit intro popup was closed. */
+    'intro.done': void;
+  }
+}
+
+/** Interiors are built far from the street (x ≥ this): always safe, no enemies. */
+export const INTERIOR_X = 300;
+
+/** Hit-system ids of hostile NPCs start with this (the drone and others aim only at these). */
+export const ENEMY_PREFIX = 'enemy-';

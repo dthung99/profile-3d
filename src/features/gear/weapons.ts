@@ -1,0 +1,227 @@
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { RAPIER, type GameContext, type Hittable, type Vec3 } from '../../engine/index.ts';
+import type { Attack } from './items.ts';
+import type { Looks } from './looks.ts';
+import type { Loot } from './loot.ts';
+import { SOUNDS } from './sounds.ts';
+
+interface Shot {
+  node: TransformNode | Mesh;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  speed: number;
+  traveled: number;
+  range: number;
+  damage: number;
+  /** Boomerang: on its way back. */
+  back: boolean;
+  kind: 'bolt' | 'boomerang' | 'zap';
+  hit: Set<string>;
+}
+
+/** Hit shapes for hand items: one target, a cone, a circle, bolts, a boomerang, a hook. */
+export class Weapons {
+  private readonly shots: Shot[] = [];
+  private readonly ctx: GameContext;
+  private readonly looks: Looks;
+  private readonly loot: Loot;
+  private readonly addCoins: (n: number) => void;
+
+  constructor(ctx: GameContext, looks: Looks, loot: Loot, addCoins: (n: number) => void) {
+    this.ctx = ctx;
+    this.looks = looks;
+    this.loot = loot;
+    this.addCoins = addCoins;
+  }
+
+  /** The swing reached its hit moment. */
+  fire(a: Attack, p: Vec3, yaw: number): void {
+    const me = this.ctx.actor.get()?.id ?? 'me';
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const hits = this.ctx.sim.hits;
+    const sfx = this.ctx.sfx;
+    switch (a.shape) {
+      case 'single': {
+        const t = hits.nearestInFront(p, yaw, a.range, 1, me);
+        if (t) this.hit(t, p, a.damage, 5);
+        sfx.play(...(t ? SOUNDS.bonk : SOUNDS.swish));
+        break;
+      }
+      case 'cone': {
+        let any = false;
+        for (const t of hits.sphere(p, a.range, new Set([me]))) {
+          const q = t.position();
+          const ang = Math.abs(angleDiff(Math.atan2(q.x - p.x, q.z - p.z), yaw));
+          if (ang > a.angle) continue;
+          this.hit(t, p, a.damage, a.force, a.stun);
+          any = true;
+        }
+        sfx.play(...(a.stun ? SOUNDS.frost : any ? SOUNDS.slash : SOUNDS.swish));
+        break;
+      }
+      case 'circle': {
+        for (const t of hits.sphere(p, a.range, new Set([me]))) this.hit(t, p, a.damage, a.force);
+        this.ctx.camera.shake(0.5);
+        sfx.play(...SOUNDS.slam);
+        break;
+      }
+      case 'bolt':
+        this.shoot('bolt', p, fx, fz, a.speed, a.range, a.damage, this.looks.orb(a.color));
+        sfx.play(...SOUNDS.zap);
+        break;
+      case 'boomerang': {
+        const node = this.looks.boomerang();
+        node.scaling.setAll(1.6);
+        this.shoot('boomerang', p, fx, fz, a.speed, a.range, a.damage, node);
+        sfx.play(...SOUNDS.swish);
+        break;
+      }
+      case 'hook':
+        this.hook(p, fx, fz, a.range, a.pull, a.damage);
+        break;
+    }
+  }
+
+  /** The drone's little zap at a target. */
+  zap(from: Vec3, to: Vec3): void {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const d = Math.hypot(dx, dz) || 1;
+    this.shoot('zap', from, dx / d, dz / d, 22, d + 1, 1, this.looks.orb('#4cc9f0', 0.18));
+    this.ctx.sfx.play(...SOUNDS.zapSmall);
+  }
+
+  update(dt: number): void {
+    const me = this.ctx.actor.get();
+    const hits = this.ctx.sim.hits;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]!;
+      if (s.kind === 'boomerang' && s.back && me) {
+        // Home back to the thrower.
+        const p = me.position();
+        const dx = p.x - s.x;
+        const dz = p.z - s.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.8) {
+          this.remove(i);
+          continue;
+        }
+        s.dx = dx / d;
+        s.dz = dz / d;
+        s.y += (p.y - s.y) * Math.min(1, dt * 4);
+      }
+      s.x += s.dx * s.speed * dt;
+      s.z += s.dz * s.speed * dt;
+      s.traveled += s.speed * dt;
+      s.node.position.set(s.x, s.y, s.z);
+      if (s.kind === 'boomerang') {
+        s.node.rotation.y += dt * 20;
+        this.loot.grab(s.node.position, 1, (v) => this.addCoins(v));
+      }
+      const exclude = new Set([me?.id ?? 'me', ...s.hit]);
+      const targets = hits.sphere({ x: s.x, y: s.y, z: s.z }, 0.5, exclude);
+      for (const t of targets) {
+        s.hit.add(t.id);
+        this.hit(t, { x: s.x - s.dx, y: s.y, z: s.z - s.dz }, s.damage, 4);
+      }
+      if (targets.length && s.kind !== 'boomerang') {
+        this.remove(i);
+        continue;
+      }
+      if (s.traveled >= s.range) {
+        if (s.kind === 'boomerang' && !s.back) {
+          s.back = true;
+          s.hit.clear();
+        } else if (s.kind !== 'boomerang' || s.traveled > s.range * 3) this.remove(i);
+      }
+    }
+  }
+
+  private shoot(
+    kind: Shot['kind'],
+    p: Vec3,
+    dx: number,
+    dz: number,
+    speed: number,
+    range: number,
+    damage: number,
+    node: TransformNode | Mesh,
+  ): void {
+    const y = p.y + 0.3;
+    node.position.set(p.x + dx * 0.6, y, p.z + dz * 0.6);
+    this.shots.push({
+      node,
+      x: p.x + dx * 0.6,
+      y,
+      z: p.z + dz * 0.6,
+      dx,
+      dz,
+      speed,
+      traveled: 0,
+      range,
+      damage,
+      back: false,
+      kind,
+      hit: new Set(),
+    });
+  }
+
+  private remove(i: number): void {
+    this.shots[i]!.node.dispose(false, false);
+    this.shots.splice(i, 1);
+  }
+
+  /** Grappling hook: a ray ahead; zip to whatever it hits (wall, crate, enemy). */
+  private hook(p: Vec3, fx: number, fz: number, range: number, pull: number, damage: number): void {
+    const me = this.ctx.actor.get();
+    const meId = me?.id ?? 'me';
+    // An enemy or prop in front first, else a wall.
+    const t = this.ctx.sim.hits.nearestInFront(p, Math.atan2(fx, fz), range, 0.25, meId);
+    let to: Vec3 | null = t?.position() ?? null;
+    if (t) this.hit(t, p, damage, 2);
+    if (!to) {
+      const hit = this.ctx.sim.world.castRay(
+        new RAPIER.Ray({ x: p.x + fx * 0.6, y: p.y + 0.4, z: p.z + fz * 0.6 }, { x: fx, y: 0.15, z: fz }),
+        range,
+        true,
+      );
+      if (hit)
+        to = { x: p.x + fx * hit.timeOfImpact, y: p.y + 0.4 + 0.15 * hit.timeOfImpact, z: p.z + fz * hit.timeOfImpact };
+    }
+    if (!to) {
+      this.ctx.sfx.play(...SOUNDS.swish);
+      return;
+    }
+    const dx = to.x - p.x;
+    const dz = to.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const k = Math.min(pull, d * 2.2);
+    this.ctx.bus.emit('player.impulse', { x: (dx / d) * k, y: 5 + Math.max(0, to.y - p.y) * 2, z: (dz / d) * k });
+    this.ctx.sfx.play(...SOUNDS.hook);
+  }
+
+  private hit(t: Hittable, from: Vec3, damage: number, force: number, stun?: number): void {
+    const q = t.position();
+    const dx = q.x - from.x;
+    const dz = q.z - from.z;
+    const d = Math.hypot(dx, dz) || 1;
+    t.onHit({
+      attackerId: this.ctx.actor.get()?.id ?? 'me',
+      dirX: dx / d,
+      dirZ: dz / d,
+      force,
+      damage,
+      knockdown: force >= 12,
+      stun,
+    });
+  }
+}
+
+function angleDiff(a: number, b: number): number {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}

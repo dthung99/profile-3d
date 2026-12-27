@@ -46,6 +46,7 @@ export class CameraRig {
   private lastRadius: number;
   /** Where a button turn is heading (null = not turning). */
   private turnTo: number | null = null;
+  private shakeLeft = 0;
   private home: CameraHome = { ...DEFAULT_HOME };
   private readonly ray = new Ray(Vector3.Zero(), Vector3.Forward(), 1);
   private readonly scene: Scene;
@@ -162,10 +163,32 @@ export class CameraRig {
     return { x, z };
   }
 
+  /** Shake the view for a moment (big hits). */
+  shake(strength = 0.3): void {
+    this.shakeLeft = Math.max(this.shakeLeft, strength);
+  }
+
+  /** What the camera follows. */
+  following(): TransformNode | null {
+    return this.target;
+  }
+
+  /** The point the camera looks at (world). */
+  focus(): Vector3 {
+    return this.anchor.position;
+  }
+
   update(): void {
     if (!this.target) return;
     this.anchor.position.copyFrom(this.target.position);
     this.anchor.position.y += this.heightOffset;
+    if (this.shakeLeft > 0.01) {
+      const s = this.shakeLeft;
+      this.anchor.position.x += (Math.random() - 0.5) * s;
+      this.anchor.position.y += (Math.random() - 0.5) * s;
+      this.anchor.position.z += (Math.random() - 0.5) * s;
+      this.shakeLeft *= 0.88;
+    } else this.shakeLeft = 0;
 
     const c = this.camera;
     if (this.turnTo !== null) {

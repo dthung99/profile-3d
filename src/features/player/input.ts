@@ -6,8 +6,18 @@ export interface PlayerInput {
   /** Running (double-tap a direction) instead of walking. */
   run: boolean;
   jump: boolean;
+  /** Jump is held (glide, hover, fly). */
+  jumpHeld: boolean;
   attack: boolean;
   dash: boolean;
 }
 
-export const NO_INPUT: PlayerInput = { moveX: 0, moveZ: 0, run: false, jump: false, attack: false, dash: false };
+export const NO_INPUT: PlayerInput = {
+  moveX: 0,
+  moveZ: 0,
+  run: false,
+  jump: false,
+  jumpHeld: false,
+  attack: false,
+  dash: false,
+};

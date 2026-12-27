@@ -1,0 +1,29 @@
+/** Badge families: destroying a tech logo gives a badge of its family. Items cost coins + badges. */
+export type Family = 'lang' | 'backend' | 'cloud' | 'frontend' | 'ai';
+
+export const FAMILIES: Record<Family, { name: string; color: string; techs: string[] }> = {
+  lang: { name: 'Languages', color: '#4d96ff', techs: ['Java', 'Rust', 'Python', 'Go', 'TypeScript', 'R'] },
+  backend: {
+    name: 'Backend & Data',
+    color: '#43aa8b',
+    techs: ['Node.js', 'NestJS', 'Spring Boot', 'Kafka', 'PostgreSQL', 'MongoDB', 'Redis'],
+  },
+  cloud: { name: 'Cloud & DevOps', color: '#f8961e', techs: ['AWS', 'Docker', 'GitHub'] },
+  frontend: { name: 'Frontend & 3D', color: '#9b5de5', techs: ['React', 'Next.js', 'Babylon.js'] },
+  ai: { name: 'AI & Research', color: '#ef476f', techs: ['Claude', 'ROS', 'Google Scholar'] },
+};
+
+export const FAMILY_ORDER: Family[] = ['lang', 'backend', 'cloud', 'frontend', 'ai'];
+
+/** Which family a tech logo belongs to (unknown techs count as Backend & Data). */
+export function familyOf(tech: string): Family {
+  const t = tech.toLowerCase();
+  for (const f of FAMILY_ORDER) if (FAMILIES[f].techs.some((n) => n.toLowerCase() === t)) return f;
+  return 'backend';
+}
+
+/** A small colored square for a family (HTML). */
+export function chip(f: Family, count?: number): string {
+  const c = FAMILIES[f];
+  return `<i class="badge-chip" style="--c:${c.color}" title="${c.name}">${count ?? ''}</i>`;
+}

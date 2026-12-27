@@ -14,7 +14,10 @@ export const STREET = {
   margin: 14,
 } as const;
 
-export const SPAWN: Vec3 = { x: 0, y: 1, z: -4 };
+/** The Gadget Stall on the right of the plaza, facing the plaza (opposite the welcome sign). */
+export const STORE = { x: 6.4, z: -2, yaw: -Math.PI / 2 };
+/** You start at the stall's counter. */
+export const SPAWN: Vec3 = { x: 3.6, y: 1, z: -2.8 };
 
 export const PALETTE = ['#e9c46a', '#8ecae6', '#f4a261', '#b5e48c', '#cdb4db', '#ffafcc'];
 

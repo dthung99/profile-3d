@@ -38,6 +38,7 @@ export class PlayerControls {
       moveZ: move.z,
       run: this.running,
       jump: pressed('player.jump'),
+      jumpHeld: a.isDown('player.jump'),
       attack: pressed('player.attack'),
       dash: pressed('player.dash'),
     };

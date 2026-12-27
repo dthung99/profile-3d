@@ -23,6 +23,8 @@ export interface PropDef {
   shape: Shape;
   /** Seconds broken before repair/respawn starts. */
   delay: number;
+  /** Coins it drops when broken (default 0). */
+  coins?: number;
   /** Debris: count, piece size (m), colors. */
   debris: { count: number; size: number; colors: string[] };
   /** Build the look under `root` (local origin = ground center, +z = facing). */
@@ -58,6 +60,7 @@ function part(mesh: Mesh, root: TransformNode, m: Materials, hex: string, x: num
 
 export const PROP_DEFS: Record<string, PropDef> = {
   crate: {
+    coins: 3,
     kind: 'respawn',
     hp: 3,
     shape: { type: 'box', hw: 0.45, hh: 0.45, hd: 0.45 },
@@ -73,6 +76,7 @@ export const PROP_DEFS: Record<string, PropDef> = {
     },
   },
   barrel: {
+    coins: 4,
     kind: 'respawn',
     hp: 4,
     shape: { type: 'cylinder', hh: 0.5, r: 0.35 },
@@ -112,6 +116,7 @@ export const PROP_DEFS: Record<string, PropDef> = {
     },
   },
   vase: {
+    coins: 2,
     kind: 'permanent',
     hp: 1,
     shape: { type: 'cylinder', hh: 0.3, r: 0.22 },
@@ -151,6 +156,7 @@ export const PROP_DEFS: Record<string, PropDef> = {
     },
   },
   mailbox: {
+    coins: 2,
     kind: 'recover',
     hp: 2,
     shape: { type: 'cylinder', hh: 0.6, r: 0.25 },

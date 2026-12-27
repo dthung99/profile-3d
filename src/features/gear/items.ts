@@ -1,0 +1,283 @@
+import type { Mods, Slot, SwingMove } from '../../contracts/game.ts';
+import type { Family } from './families.ts';
+
+/** What C does with a hand item. The shapes live in weapons.ts. */
+export type Attack =
+  | { shape: 'single'; damage: number; range: number }
+  | { shape: 'cone'; damage: number; range: number; angle: number; force: number; stun?: number }
+  | { shape: 'circle'; damage: number; range: number; force: number }
+  | { shape: 'bolt'; damage: number; range: number; speed: number; color: string }
+  | { shape: 'boomerang'; damage: number; range: number; speed: number }
+  | { shape: 'hook'; damage: number; range: number; pull: number };
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  icon: string;
+  slot: Slot;
+  /** One line: what it does. */
+  effect: string;
+  /** Coins + one badge per family listed. */
+  price: { coins: number; badges: Family[] };
+  mods?: Mods;
+  /** Hand items: the swing look and what it hits. */
+  swing?: { move: SwingMove; time: number; attack: Attack };
+  /** Companions: how it behaves (companions.ts). */
+  companion?: 'cat' | 'drone' | 'bug';
+  /** Found in the world, not sold (and can't be sold). */
+  found?: boolean;
+  /** 3D look id (looks.ts); defaults to the item id. */
+  look?: string;
+}
+
+/**
+ * Every item in the game. To add one: add an entry here, a look in looks.ts
+ * (optional) and, for a new kind of effect, a key in contracts Mods read by the player.
+ */
+export const ITEMS: ItemDef[] = [
+  // Feet
+  {
+    id: 'rocket-sneakers',
+    name: 'Rocket sneakers',
+    icon: '👟',
+    slot: 'feet',
+    effect: 'Double jump: press jump again in the air.',
+    price: { coins: 30, badges: [] },
+    mods: { airJumps: 1 },
+  },
+  {
+    id: 'speed-boots',
+    name: 'Speed boots',
+    icon: '🥾',
+    slot: 'feet',
+    effect: 'Walk and run 50% faster.',
+    price: { coins: 60, badges: ['lang'] },
+    mods: { runMul: 1.5 },
+  },
+  {
+    id: 'spring-boots',
+    name: 'Spring boots',
+    icon: '🦘',
+    slot: 'feet',
+    effect: 'Super jump: onto the roofs.',
+    price: { coins: 90, badges: ['backend', 'cloud'] },
+    mods: { jumpMul: 1.55, airJumps: 1 },
+  },
+  // Head
+  {
+    id: 'grad-cap',
+    name: 'Graduation cap',
+    icon: '🎓',
+    slot: 'head',
+    effect: 'Tech logos glow through walls: find every badge.',
+    price: { coins: 50, badges: ['ai'] },
+    mods: { xray: 1 },
+  },
+  {
+    id: 'knight-helmet',
+    name: 'Knight helmet',
+    icon: '⛑️',
+    slot: 'head',
+    effect: '+2 hearts.',
+    price: { coins: 70, badges: ['backend', 'backend'] },
+    mods: { hearts: 2 },
+  },
+  {
+    id: 'wizard-hat',
+    name: 'Wizard hat',
+    icon: '🧙',
+    slot: 'head',
+    effect: 'A shield blocks one hit every 10 s.',
+    price: { coins: 110, badges: ['frontend', 'lang'] },
+    mods: { shield: 1 },
+  },
+  // Back
+  {
+    id: 'fairy-cape',
+    name: 'Fairy-light cape',
+    icon: '✨',
+    slot: 'back',
+    effect: 'Hold jump while falling to glide.',
+    price: { coins: 60, badges: ['frontend'] },
+    mods: { glide: 1 },
+  },
+  {
+    id: 'jetpack',
+    name: 'Jetpack',
+    icon: '🚀',
+    slot: 'back',
+    effect: 'Hold jump to hover for 2 s, plus an extra air dash.',
+    price: { coins: 90, badges: ['cloud', 'backend'] },
+    mods: { hover: 2, airDashes: 1 },
+  },
+  {
+    id: 'wings',
+    name: 'Wings',
+    icon: '🪽',
+    slot: 'back',
+    effect: 'Hold jump to fly. Stamina refills on the ground.',
+    price: { coins: 150, badges: ['cloud', 'cloud', 'ai'] },
+    mods: { fly: 1, glide: 1 },
+  },
+  // Hand
+  {
+    id: 'wrench',
+    name: 'Wrench',
+    icon: '🔧',
+    slot: 'hand',
+    effect: 'One big hit: breaks crates and logos in one go.',
+    price: { coins: 40, badges: ['lang'] },
+    swing: { move: 'chop', time: 0.45, attack: { shape: 'single', damage: 10, range: 2 } },
+  },
+  {
+    id: 'sword',
+    name: 'Sword',
+    icon: '⚔️',
+    slot: 'hand',
+    effect: 'Wide sweep: hits everything in front of you.',
+    price: { coins: 80, badges: ['lang', 'backend'] },
+    swing: {
+      move: 'slice',
+      time: 0.45,
+      attack: { shape: 'cone', damage: 2, range: 2.6, angle: 1.2, force: 6 },
+    },
+  },
+  {
+    id: 'hammer',
+    name: 'Big hammer',
+    icon: '🔨',
+    slot: 'hand',
+    effect: 'Ground slam: knocks back everyone around you.',
+    price: { coins: 100, badges: ['backend', 'cloud'] },
+    swing: { move: 'spin', time: 0.7, attack: { shape: 'circle', damage: 3, range: 3.4, force: 16 } },
+  },
+  {
+    id: 'boomerang',
+    name: 'Boomerang',
+    icon: '🪃',
+    slot: 'hand',
+    effect: 'Thrown: hits on the way out and back, grabs coins.',
+    price: { coins: 90, badges: ['frontend', 'lang'] },
+    swing: { move: 'throw', time: 0.45, attack: { shape: 'boomerang', damage: 1.5, range: 11, speed: 18 } },
+  },
+  {
+    id: 'magic-wand',
+    name: 'Magic wand',
+    icon: '🪄',
+    slot: 'hand',
+    effect: 'Shoots a magic bolt far ahead.',
+    price: { coins: 120, badges: ['ai', 'frontend'] },
+    swing: {
+      move: 'cast',
+      time: 0.5,
+      attack: { shape: 'bolt', damage: 2, range: 16, speed: 24, color: '#c77dff' },
+    },
+  },
+  {
+    id: 'frost-staff',
+    name: 'Frost staff',
+    icon: '❄️',
+    slot: 'hand',
+    effect: 'Icy cone: freezes enemies for 3 s.',
+    price: { coins: 130, badges: ['ai', 'cloud'] },
+    swing: {
+      move: 'raise',
+      time: 0.6,
+      attack: { shape: 'cone', damage: 1, range: 4, angle: 0.8, force: 1, stun: 3 },
+    },
+  },
+  {
+    id: 'grappling-hook',
+    name: 'Grappling hook',
+    icon: '🪝',
+    slot: 'hand',
+    effect: 'Hook a wall or enemy and zip to it.',
+    price: { coins: 110, badges: ['cloud', 'lang'] },
+    swing: { move: 'throw', time: 0.4, attack: { shape: 'hook', damage: 1, range: 14, pull: 24 } },
+  },
+  {
+    id: 'leaf-blower',
+    name: 'Leaf blower',
+    icon: '🍃',
+    slot: 'hand',
+    effect: 'Blows everything away. No damage, lots of fun.',
+    price: { coins: 70, badges: ['backend', 'frontend'] },
+    swing: {
+      move: 'cast',
+      time: 0.35,
+      attack: { shape: 'cone', damage: 0.01, range: 6, angle: 0.7, force: 20 },
+    },
+  },
+  // Companions
+  {
+    id: 'cat',
+    name: 'Cat',
+    icon: '🐈',
+    slot: 'companion',
+    effect: 'Follows you and picks up coins.',
+    price: { coins: 70, badges: ['frontend'] },
+    companion: 'cat',
+  },
+  {
+    id: 'ai-drone',
+    name: 'AI drone',
+    icon: '🛸',
+    slot: 'companion',
+    effect: 'Points to rings you have not read yet and zaps enemies.',
+    price: { coins: 140, badges: ['ai', 'ai'] },
+    companion: 'drone',
+  },
+  {
+    id: 'pet-bug',
+    name: 'Pet bug',
+    icon: '🐛',
+    slot: 'companion',
+    effect: "It's not a bug, it's a feature: walk through walls.",
+    price: { coins: 0, badges: [] },
+    companion: 'bug',
+    mods: { noclip: 1 },
+    found: true,
+  },
+  // Charms
+  {
+    id: 'coin-magnet',
+    name: 'Coin magnet',
+    icon: '🧲',
+    slot: 'charm',
+    effect: 'Coins fly to you from far away.',
+    price: { coins: 40, badges: ['backend'] },
+    mods: { magnet: 7 },
+  },
+  {
+    id: 'lucky-clover',
+    name: 'Lucky clover',
+    icon: '🍀',
+    slot: 'charm',
+    effect: '+50% coins.',
+    price: { coins: 80, badges: ['lang', 'frontend'] },
+    mods: { coinMul: 1.5 },
+  },
+  {
+    id: 'heart-amulet',
+    name: 'Heart amulet',
+    icon: '💗',
+    slot: 'charm',
+    effect: 'Slowly heals your hearts.',
+    price: { coins: 100, badges: ['backend', 'cloud'] },
+    mods: { regen: 1 },
+  },
+];
+
+export const SLOTS: { slot: Slot; name: string; icon: string }[] = [
+  { slot: 'feet', name: 'Feet', icon: '👟' },
+  { slot: 'head', name: 'Head', icon: '🎩' },
+  { slot: 'back', name: 'Back', icon: '🎒' },
+  { slot: 'hand', name: 'Hand', icon: '✋' },
+  { slot: 'companion', name: 'Companion', icon: '🐾' },
+  { slot: 'charm', name: 'Charm', icon: '🔮' },
+];
+
+export const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
+
+/** Coins you start with: exactly the cheapest useful thing. */
+export const STARTER_COINS = 30;

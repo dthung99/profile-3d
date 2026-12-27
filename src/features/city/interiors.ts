@@ -91,6 +91,18 @@ export interface BuiltInterior {
   exit: { x: number; z: number };
   exhibits: Exhibit[];
   props: { tag: string; x: number; z: number; yaw: number }[];
+  /** Breakable tech logos in this house (all its rooms). */
+  logos: RoomLogo[];
+  /** Floor areas (world) and their light: the city lights whichever the camera is in. */
+  zones: {
+    x: number;
+    z: number;
+    hw: number;
+    hd: number;
+    light: Lighting;
+    label: string;
+    entry: { x: number; z: number };
+  }[];
   /** Every frame: hide the walls between the camera and the room. */
   update(camera: Vector3, t: number): void;
 }
@@ -105,6 +117,29 @@ interface Wall {
   hidden: boolean;
 }
 
+/** A floating tech logo you can smash for its badge; afterwards it lies on the floor like a painting. */
+export interface RoomLogo {
+  name: string;
+  node: TransformNode;
+  /** Stop floating and lie flat on the floor. */
+  lay(): void;
+}
+
+/** Register a floater as a breakable logo. */
+function addLogo(room: Room, name: string, node: TransformNode, flat = true): void {
+  room.logos.push({
+    name,
+    node,
+    lay: () => {
+      const i = room.floaters.findIndex((f) => f.mesh === node);
+      if (i >= 0) room.floaters.splice(i, 1);
+      node.rotationQuaternion = null;
+      node.rotation.set(flat ? Math.PI / 2 : 0, room.rand() * Math.PI * 2, 0);
+      node.position.y = flat ? 0.03 : 0.12;
+    },
+  });
+}
+
 /** Room-local placement helper: (x, z) relative to the room center. */
 class Room {
   readonly b: Builder;
@@ -114,6 +149,8 @@ class Room {
   readonly walls: Wall[] = [];
   /** Meshes that bob and spin (tech logos). */
   readonly floaters: { mesh: TransformNode; y: number; phase: number }[] = [];
+  /** Breakable tech logos (each gives a badge once). */
+  readonly logos: RoomLogo[] = [];
   private seed: number;
   /** Meshes added here get a soft glow halo. */
   readonly glow: GlowLayer | undefined;
@@ -386,6 +423,7 @@ function techStands(
     for (const m of glowing) room.glow?.addIncludedOnlyMesh(m);
     plate.position.set(x, y, z);
     room.floaters.push({ mesh: plate, y, phase: i * 0.9 });
+    addLogo(room, name, plate);
   }
 }
 
@@ -1272,6 +1310,7 @@ function scholarStack(room: Room, x: number, z: number, url: string): Exhibit {
   tassel.material = room.b.mat('#fbbc04', true);
   room.glow?.addIncludedOnlyMesh(tassel); // a glowing board would wash out to white
   room.floaters.push({ mesh: cap, y: top + 0.7, phase: 3 });
+  addLogo(room, 'Google Scholar', cap, false);
   return {
     id: 'scholar',
     x,
@@ -1326,6 +1365,7 @@ function githubGraph(room: Room, x: number, z: number, url: string): Exhibit {
   const mark = extrudedLogo(room.b.scene, 'GitHub', 1, 0.14, '#24292f', room.root, '#ffffff');
   mark.position.set(x, 2, z);
   room.floaters.push({ mesh: mark, y: 2, phase: 7 });
+  addLogo(room, 'GitHub', mark);
   return {
     id: 'github',
     x,
@@ -1340,6 +1380,7 @@ function floatLogo(room: Room, name: string, x: number, y: number, z: number, ph
   for (const m of glowing) room.glow?.addIncludedOnlyMesh(m);
   node.position.set(x, y, z);
   room.floaters.push({ mesh: node, y, phase });
+  addLogo(room, name, node);
 }
 
 const THEMES: InteriorTheme[] = ['office', 'lab', 'studio'];
@@ -1406,7 +1447,20 @@ export function buildInterior(
     { tag: 'prop.vase', ...world(1.6, -HD + 0.5), yaw: 0 },
   ];
 
+  if (lower.length) props.push({ tag: 'item.petbug', x: ox - 4.6, z: BASEMENT.z + 3.2, yaw: 0 });
+  const zones = rooms.map((r, i) => ({
+    x: r.ox,
+    z: r.oz,
+    hw: r.hw,
+    hd: r.hd,
+    light: i === 0 ? INDOOR_LIGHT : BASEMENT_LIGHT,
+    label: i === 0 ? lot.title : 'Other & Beyond (basement)',
+    entry: i === 0 ? world(0, -HD + 2.4) : { x: r.ox, z: r.oz - r.hd + 3.3 },
+  }));
+
   return {
+    logos: rooms.flatMap((r) => r.logos),
+    zones,
     entry: { ...world(0, -HD + 2.4), yaw: 0 },
     exit: world(0, -HD + 1.2),
     exhibits: [...exhibits.map((x) => ({ ...x, id: `${lot.id}-${x.id}`, ...world(x.x, x.z) })), ...lowerExhibits],

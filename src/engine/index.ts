@@ -15,3 +15,7 @@ export { Interactions, INTERACTION_BINDINGS, type Interactable } from './Interac
 export { Panel } from './ui/Panel.ts';
 export { ActorSlot, type Actor } from './Actor.ts';
 export { Models, type SpawnOptions, type Spawned } from './Models.ts';
+export { State, Bus, type GameState, type GameEvents } from './State.ts';
+export { Save } from './Save.ts';
+export { Sfx, type Tone } from './Sfx.ts';
+export { Hud, type HudButton, type Setting } from './ui/Hud.ts';

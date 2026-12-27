@@ -1,6 +1,7 @@
 import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { lerpAngle, type Models } from '../../engine/index.ts';
@@ -8,6 +9,9 @@ import type { PlayerSnapshot, PlayerState } from './PlayerSim.ts';
 import { PLAYER as P } from './tuning.ts';
 
 const HEIGHT = 2 * (P.halfHeight + P.radius);
+const HURT = new Color3(0.9, 0.2, 0.2);
+const SHIELD = new Color3(0.3, 0.6, 1);
+const BLACK = Color3.Black();
 /** Cute chibi adventurers (KayKit, CC0). Pick another with ?char=mage (or knight, rogue_hooded, barbarian). */
 const CHARACTERS = ['Rogue', 'Rogue_Hooded', 'Knight', 'Mage', 'Barbarian'];
 const picked = new URLSearchParams(location.search).get('char')?.toLowerCase();
@@ -22,7 +26,24 @@ const MODEL_HEIGHT = HEIGHT * (CHARACTER === 'Mage' ? 1.3 : 1.12);
  */
 type Clip = { clip: string; loop: boolean; speed?: number; fit?: number };
 const PUNCHES = ['Unarmed_Melee_Attack_Punch_A', 'Unarmed_Melee_Attack_Punch_B', 'Unarmed_Melee_Attack_Kick'];
-function clipFor(s: PlayerSnapshot): Clip {
+/** Weapon swing (contracts SwingMove) → clip. */
+const SWINGS: Record<string, string> = {
+  chop: '1H_Melee_Attack_Chop',
+  slice: '1H_Melee_Attack_Slice_Horizontal',
+  spin: '2H_Melee_Attack_Spin',
+  throw: 'Throw',
+  cast: 'Spellcast_Shoot',
+  raise: 'Spellcast_Raise',
+};
+/** Bones that equipment hangs on (KayKit rig). */
+const ATTACH: Record<string, string[]> = {
+  head: ['head'],
+  back: ['chest'],
+  chest: ['chest'],
+  hand: ['handslot.r'],
+  feet: ['foot.l', 'foot.r'],
+};
+function clipFor(s: PlayerSnapshot & { weaponTime: number }): Clip {
   switch (s.state) {
     case 'idle':
       return { clip: 'Idle', loop: true };
@@ -32,6 +53,10 @@ function clipFor(s: PlayerSnapshot): Clip {
       return { clip: 'Running_A', loop: true, speed: 1.25 };
     case 'air':
       return { clip: 'Jump_Idle', loop: true };
+    case 'swing':
+      return { clip: SWINGS[s.move ?? 'chop'] ?? SWINGS.chop!, loop: false, fit: s.weaponTime };
+    case 'dead':
+      return { clip: 'Death_A', loop: false, fit: 0.9 };
     case 'dash':
       return { clip: 'Dodge_Forward', loop: false, fit: P.dash.duration * 2.2 };
     case 'punch': {
@@ -62,6 +87,12 @@ export class PlayerView {
   private entries = 0;
   private lastState: PlayerState = 'idle';
   private lastTime = 0;
+  private readonly bones = new Map<string, TransformNode>();
+  private readonly equipped = new Map<string, TransformNode[]>();
+  /** Seconds the current weapon swing lasts (for the clip speed). */
+  weaponTime = 0.4;
+  /** Seconds left of the blue shield flash. */
+  private shieldFlash = 0;
 
   constructor(scene: Scene, models: Models, id: string, color: string) {
     this.root = new TransformNode(`player-${id}`, scene);
@@ -84,6 +115,10 @@ export class PlayerView {
       m.material = mat;
       this.mats.push(mat);
     }
+    for (const n of model.root.getChildTransformNodes(false)) {
+      const bone = n.name.slice(`char-${id}-`.length);
+      if (Object.values(ATTACH).some((b) => b.includes(bone))) this.bones.set(bone, n);
+    }
     for (const g of model.animations) {
       g.stop();
       this.clips.set(g.name.slice(`char-${id}-`.length), g);
@@ -104,6 +139,51 @@ export class PlayerView {
     this.key = key;
   }
 
+  /**
+   * Hang something on the character (hat on the head, sword in the hand…). `make` is called once per
+   * bone (feet = 2). Items are built in character space: meters, +y up, +z forward, origin at the bone.
+   * `raw` = the item is made for the rig (KayKit weapons): put it on the bone as-is.
+   */
+  equip(slot: string, make: (() => TransformNode) | null, raw = false): void {
+    for (const n of this.equipped.get(slot) ?? []) n.dispose(false, true);
+    this.equipped.delete(slot);
+    if (!make) return;
+    const nodes: TransformNode[] = [];
+    for (const name of ATTACH[slot] ?? []) {
+      const bone = this.bones.get(name);
+      if (!bone) continue;
+      const item = make();
+      const holder = new TransformNode(`equip-${slot}`, this.root.getScene());
+      holder.parent = bone;
+      bone.computeWorldMatrix(true);
+      if (raw) {
+        // Undo the rig's scale only.
+        const s = bone.absoluteScaling;
+        holder.scaling.set(1 / s.x, 1 / s.y, 1 / s.z);
+      } else {
+        // A frame at the bone, lined up with the character (as in the idle pose), in meters.
+        this.root.computeWorldMatrix(true);
+        const rot = Quaternion.FromRotationMatrix(this.root.getWorldMatrix().getRotationMatrix());
+        const target = Matrix.Compose(Vector3.One(), rot, bone.getAbsolutePosition());
+        const local = target.multiply(bone.getWorldMatrix().clone().invert());
+        holder.rotationQuaternion = new Quaternion();
+        local.decompose(holder.scaling, holder.rotationQuaternion, holder.position);
+      }
+      item.parent = holder;
+      for (const m of item.getChildMeshes(false)) {
+        m.isPickable = false;
+        m.alwaysSelectAsActiveMesh = true;
+      }
+      nodes.push(holder);
+    }
+    this.equipped.set(slot, nodes);
+  }
+
+  /** Blue flash: the shield blocked a hit. */
+  flashShield(): void {
+    this.shieldFlash = 0.3;
+  }
+
   /** Draw the state between the last two ticks (alpha 0..1) for smooth motion at any FPS. */
   update(prev: PlayerSnapshot, curr: PlayerSnapshot, alpha: number): void {
     this.root.position.set(
@@ -118,7 +198,7 @@ export class PlayerView {
     if (s.state !== this.lastState || s.stateTime < this.lastTime) this.entries++;
     this.lastState = s.state;
     this.lastTime = s.stateTime;
-    this.play(clipFor(s), this.entries);
+    this.play(clipFor({ ...s, weaponTime: this.weaponTime }), this.entries);
 
     // Small extra lean while dashing and running; the clips do the rest.
     const tilt = s.state === 'dash' ? 0.25 : s.state === 'run' ? 0.08 : 0;
@@ -126,7 +206,11 @@ export class PlayerView {
 
     // Flash when hit.
     const flash = (s.state === 'hitstun' && s.stateTime < 0.15) || (s.state === 'knockdown' && s.stateTime < 0.15);
-    for (const m of this.mats) m.emissiveColor = flash ? new Color3(0.9, 0.2, 0.2) : Color3.Black();
+    this.shieldFlash = Math.max(0, this.shieldFlash - 1 / 60);
+    const color = this.shieldFlash > 0 ? SHIELD : flash ? HURT : BLACK;
+    for (const m of this.mats) m.emissiveColor = color;
+    // Blink while you can't be hurt.
+    this.root.setEnabled(!s.blink || Math.floor(performance.now() / 90) % 2 === 0);
   }
 
   dispose(): void {

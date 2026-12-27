@@ -1,0 +1,201 @@
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Feature, GameContext, Vec3 } from '../../engine/index.ts';
+import { INTERIOR_X, type Zone } from '../../contracts/game.ts';
+import { Chest } from './chest.ts';
+import { ALL_NPC_MODELS, NPCS, type NpcDef } from './defs.ts';
+import { Npc, type NpcWorld } from './Npc.ts';
+
+/** NPCs farther than this from the camera's focus pause and hide. */
+const ACTIVE_RANGE = 30;
+/** A defeated enemy comes back after this long (somewhere you aren't looking). */
+const RESPAWN = 25;
+const SOUNDS = {
+  hit: [{ wave: 'square' as const, from: 220, to: 120, dur: 0.1, vol: 0.08 }],
+  die: [{ from: 900, to: 100, dur: 0.4, vol: 0.12, noise: true }],
+};
+
+/**
+ * Skeletons and townsfolk on the street (zones from ctx.state 'npcZones'): hunters chase you,
+ * neutrals hit back, guards defend the chest, a thief runs off with coins, townsfolk give hints.
+ * Never in safe zones or interiors. Peaceful mode (settings) sends the skeletons home.
+ */
+export const npcsFeature: Feature = {
+  name: 'npcs',
+  async setup(ctx) {
+    await ctx.models.load(...ALL_NPC_MODELS);
+    const zones = ctx.state.get('npcZones') ?? [];
+    const safe = () => ctx.state.get('safeZones') ?? [];
+    const isSafe = (x: number, z: number) => x > INTERIOR_X || safe().some((s) => Math.hypot(x - s.x, z - s.z) < s.r);
+    const controller = ctx.sim.world.createCharacterController(0.02);
+    controller.enableAutostep(0.35, 0.2, false);
+    controller.enableSnapToGround(0.3);
+
+    let peaceful = ctx.save.get('settings.peaceful', false);
+    ctx.state.set('peaceful', peaceful);
+    ctx.hud.setting({
+      id: 'peaceful',
+      label: '🕊️ Peaceful (no skeletons)',
+      kind: 'toggle',
+      order: 10,
+      get: () => peaceful,
+      set: (on) => {
+        peaceful = on;
+        ctx.save.set('settings.peaceful', on);
+        ctx.state.set('peaceful', on);
+      },
+    });
+
+    const bubbles = new Bubbles(ctx);
+    const npcs: Npc[] = [];
+    let n = 0;
+    const street = zones.filter((z) => z.kind === 'street');
+    const spawn = (def: NpcDef, zone: Zone & { kind?: string }) => {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * zone.r * 0.7;
+      let x = zone.x + Math.cos(a) * r;
+      const z = zone.z + Math.sin(a) * r;
+      if (def.brain === 'townsfolk') x = (Math.random() < 0.5 ? -1 : 1) * (3.8 + Math.random()); // sidewalks
+      const npc = new Npc(
+        n++,
+        def,
+        { x, y: 0, z },
+        { x, z, r: def.brain === 'townsfolk' ? 3 : zone.r },
+        ctx.models,
+        ctx.sim.world,
+        controller,
+      );
+      npc.onHurt = () => ctx.sfx.play(...SOUNDS.hit);
+      npc.onDeath = () => {
+        ctx.sfx.play(...SOUNDS.die);
+        const p = npc.position();
+        ctx.bus.emit('loot.drop', { x: p.x, y: p.y, z: p.z, coins: def.coins });
+        if (def.brain === 'thief') ctx.hud.toast('💰 You caught the coin thief!');
+        setTimeout(() => respawn(def), RESPAWN * 1000 * (def.brain === 'thief' ? 3 : 1));
+      };
+      ctx.sim.hits.add(npc);
+      npcs.push(npc);
+      return npc;
+    };
+    const respawn = (def: NpcDef) => {
+      const pool = def.brain === 'guard' ? zones.filter((z) => z.kind === 'guard') : street;
+      const focus = ctx.camera.focus();
+      // Somewhere not right next to the camera.
+      const far = pool.filter((z) => Math.hypot(z.x - focus.x, z.z - focus.z) > 18);
+      const zone = (far.length ? far : pool)[Math.floor(Math.random() * (far.length ? far.length : pool.length))];
+      if (zone) spawn(def, zone);
+    };
+
+    // Initial population, spread over the street blocks (the first block stays calm).
+    for (const def of NPCS) {
+      const pool =
+        def.brain === 'guard'
+          ? zones.filter((z) => z.kind === 'guard')
+          : def.brain === 'hunter'
+            ? street.slice(2)
+            : street.slice(def.brain === 'townsfolk' ? 0 : 1);
+      if (!pool.length) continue;
+      for (let i = 0; i < def.cap; i++) spawn(def, pool[i % pool.length]!);
+    }
+    for (const g of zones.filter((z) => z.kind === 'guard')) {
+      const chest = new Chest(ctx, g.x, g.z + 1.5, (at) => {
+        ctx.bus.emit('loot.drop', { ...at, coins: 30 });
+        ctx.hud.toast('🧰 Treasure!');
+      });
+      ctx.onFrame((_a, dt) => chest.update(dt));
+    }
+
+    const world: NpcWorld = {
+      prey: () => {
+        if (peaceful || ctx.state.get('mode') !== 'play') return null;
+        const p = ctx.actor.get()?.position();
+        return p && !isSafe(p.x, p.z) ? p : null;
+      },
+      player: () => (ctx.state.get('mode') === 'play' ? (ctx.actor.get()?.position() ?? null) : null),
+      strike: (at, radius, damage, dirX, dirZ) => {
+        const actor = ctx.actor.get();
+        if (!actor || !damage) return;
+        const target = ctx.sim.hits.get(actor.id);
+        const p = actor.position();
+        if (!target?.canBeHit() || Math.hypot(p.x - at.x, p.z - at.z) > radius + 0.4) return;
+        target.onHit({ attackerId: 'npc', dirX, dirZ, force: 7, damage, knockdown: false });
+      },
+      drop: (at, coins) => ctx.bus.emit('loot.drop', { ...at, coins }),
+      say: (npc, html, seconds) => bubbles.say(npc, html, seconds),
+      isSafe,
+    };
+
+    ctx.sim.addSystem((dt) => {
+      const f = ctx.camera.focus();
+      for (let i = npcs.length - 1; i >= 0; i--) {
+        const npc = npcs[i]!;
+        const p = npc.position();
+        const hostile = npc.def.brain !== 'townsfolk';
+        npc.setActive(Math.hypot(p.x - f.x, p.z - f.z) < ACTIVE_RANGE && !(peaceful && hostile));
+        if (npc.active) npc.step(dt, world);
+        if (npc.gone) {
+          ctx.sim.hits.remove(npc.id);
+          npc.dispose();
+          npcs.splice(i, 1);
+        }
+      }
+    });
+    ctx.onFrame(() => {
+      for (const npc of npcs) if (npc.active) npc.render();
+      bubbles.update();
+      ctx.debug.set('npcs', `npcs ${npcs.filter((x) => x.active).length}/${npcs.length}`);
+    });
+  },
+};
+
+/** Speech bubbles over NPC heads (HTML, projected each frame). */
+class Bubbles {
+  private readonly ctx: GameContext;
+  private readonly layer: HTMLDivElement;
+  private readonly live = new Map<Npc, { el: HTMLDivElement; until: number }>();
+  private readonly v = new Vector3();
+  private readonly out = new Vector3();
+
+  constructor(ctx: GameContext) {
+    this.ctx = ctx;
+    this.layer = document.createElement('div');
+    this.layer.className = 'npc-bubbles';
+    document.body.appendChild(this.layer);
+  }
+
+  say(npc: Npc, html: string, seconds: number): void {
+    let b = this.live.get(npc);
+    if (!b) {
+      const el = document.createElement('div');
+      el.className = 'npc-bubble';
+      this.layer.appendChild(el);
+      b = { el, until: 0 };
+      this.live.set(npc, b);
+    }
+    b.el.innerHTML = html;
+    b.el.classList.toggle('alert', html.includes('bang'));
+    b.until = performance.now() + seconds * 1000;
+  }
+
+  update(): void {
+    const { engine, scene, camera } = this.ctx;
+    const w = engine.getRenderWidth();
+    const h = engine.getRenderHeight();
+    const vp = camera.camera.viewport.toGlobal(w, h);
+    const m = scene.getTransformMatrix();
+    const sx = this.layer.clientWidth / w;
+    const sy = this.layer.clientHeight / h;
+    const now = performance.now();
+    for (const [npc, b] of this.live) {
+      if (now > b.until || !npc.active || npc.state === 'dead') {
+        b.el.remove();
+        this.live.delete(npc);
+        continue;
+      }
+      const p: Vec3 = npc.position();
+      this.v.set(p.x, p.y + npc.def.height * 0.75, p.z);
+      Vector3.ProjectToRef(this.v, Matrix.IdentityReadOnly, m, vp, this.out);
+      b.el.hidden = this.out.z < 0 || this.out.z > 1;
+      b.el.style.transform = `translate(${this.out.x * sx}px, ${this.out.y * sy}px)`;
+    }
+  }
+}

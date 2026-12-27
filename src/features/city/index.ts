@@ -4,7 +4,9 @@ import { ALL_CITY_MODELS, buildCity } from './build.ts';
 import { createGlow, DoorRing } from './DoorRing.ts';
 import { buildInterior, INDOOR_LIGHT, INDOOR_VIEW, INTERIOR_MODELS } from './interiors.ts';
 import { Builder } from './kit.ts';
-import { layoutCity, STREET, toWorld } from './layout.ts';
+import { layoutCity, STORE, STREET, toWorld } from './layout.ts';
+import { breakableLogos } from './badges.ts';
+import type { Place } from '../../contracts/game.ts';
 import { aboutPanel } from './panels.ts';
 import { ABOUT_ROUTE, houseSlug, parseRoute, routeHash } from './routes.ts';
 
@@ -51,6 +53,8 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
         });
       };
       const kit = new Builder(ctx);
+      const OUTDOOR_LIGHT = ctx.lighting.get();
+      const OUTDOOR_VIEW = ctx.camera.getView();
       const cam = ctx.camera.camera;
       // Camera and lights from outside, restored on the way out.
       let outsideAlpha = cam.alpha;
@@ -109,6 +113,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           position: { x, y: 0, z },
           radius: 2,
           label: `Go inside ${lot.title}`,
+          kind: 'door',
           onInteract: () => enters[lot.id]!(),
         });
         ctx.interactions.add({
@@ -116,6 +121,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           position: { x: inside.exit.x, y: 0, z: inside.exit.z },
           radius: 1.3,
           label: 'Go outside',
+          kind: 'door',
           onInteract: () => exits[lot.id]!(),
         });
         rings.push(new DoorRing(`${lot.id}-exit`, ctx.scene, glow, inside.exit.x, inside.exit.z, 0.8));
@@ -125,6 +131,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
             position: { x: ex.x, y: 0, z: ex.z },
             radius: 1.6,
             label: ex.label,
+            kind: ex.goTo ? 'door' : 'content',
             onInteract: () => {
               const to = ex.goTo;
               if (to) move(to.x, to.z, to.yaw, to.light);
@@ -167,10 +174,86 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
         }
         for (const x of segments(-fx, fx)) ctx.markers.add('prop.fence', at(x, back), lot.yaw);
       }
-      // A few on the plaza so visitors find them right away.
-      ctx.markers.add('prop.crate', { x: 3.2, y: 0, z: 0.5 }, 0.3);
-      ctx.markers.add('prop.crate', { x: 4.2, y: 0, z: 1.2 }, -0.2);
-      ctx.markers.add('prop.barrel', { x: 3.6, y: 0, z: -1 }, 0);
+      // A few on the plaza so visitors find them right away (and the stall's spare stock).
+      ctx.markers.add('prop.crate', { x: 6.9, y: 0, z: 1.3 }, 0.3);
+      ctx.markers.add('prop.crate', { x: 7.3, y: 0, z: -5.3 }, -0.2);
+      ctx.markers.add('prop.barrel', { x: 6.2, y: 0, z: -5.6 }, 0);
+      ctx.markers.add('prop.crate', { x: -3.4, y: 0, z: -6.6 }, 0.5);
+      ctx.markers.add('shop', { x: STORE.x, y: 0, z: STORE.z }, STORE.yaw);
+
+      // Gameplay zones: the plaza is safe; skeletons roam the street; one guards a chest at the end.
+      ctx.state.set('safeZones', [{ x: 1, z: -2, r: 10.5 }]);
+      ctx.state.set('npcZones', [
+        ...layout.houses.map((h) => ({ x: 0, z: h.z, r: 7, kind: 'street' as const })),
+        { x: 0, z: layout.endZ - 1, r: 5, kind: 'guard' as const },
+      ]);
+
+      // God view: every house from the street and every room inside.
+      const places: Place[] = [
+        { id: 'plaza', label: 'Plaza & Gadget Stall', icon: '⛲', group: 'Street', x: 2, z: -3, yaw: 0 },
+        ...city.doors.map(({ lot, x, z }) => ({
+          id: `${lot.id}-front`,
+          label: lot.title,
+          icon: '🏠',
+          group: 'Street',
+          x: x + Math.sin(lot.yaw) * 3,
+          z: z + Math.cos(lot.yaw) * 3,
+          yaw: lot.yaw + Math.PI,
+        })),
+        ...interiors.flatMap((inside, i) =>
+          inside.zones.map((zn, k) => ({
+            id: `${city.doors[i]!.lot.id}-room-${k}`,
+            label: zn.label,
+            icon: k ? '🕯️' : '🚪',
+            group: 'Inside',
+            x: zn.entry.x,
+            z: zn.entry.z + 2,
+            yaw: 0,
+          })),
+        ),
+      ];
+      ctx.state.set('places', places);
+
+      // Tech logos: smash for badges (ids stay stable as long as the house and its logo order do).
+      breakableLogos(
+        ctx,
+        interiors.flatMap((inside, i) =>
+          inside.logos.map((logo, k) => ({ id: `${city.doors[i]!.lot.id}:${k}:${logo.name}`, logo })),
+        ),
+      );
+
+      // Light and sky follow the camera (god view flies anywhere): the room it's in, or outdoors.
+      const zones = interiors.flatMap((inside, i) =>
+        inside.zones.map((zn) => ({ ...zn, lotId: city.doors[i]!.lot.id })),
+      );
+      const zoneAt = (x: number, z: number) =>
+        zones.find((zn) => Math.abs(x - zn.x) <= zn.hw + 2 && Math.abs(z - zn.z) <= zn.hd + 2) ?? null;
+      let zone: (typeof zones)[number] | null | undefined;
+      const followZone = () => {
+        const f = ctx.camera.focus();
+        const zn = zoneAt(f.x, f.z);
+        if (zn === zone) return;
+        zone = zn;
+        ctx.lighting.set(zn ? zn.light : OUTDOOR_LIGHT);
+        city.sky.setEnabled(!zn);
+      };
+      // Back from god view: the camera settings of wherever you landed.
+      let lastMode = ctx.state.get('mode');
+      ctx.state.watch('mode', (mode) => {
+        if (mode === 'play' && lastMode === 'god') {
+          const a = ctx.actor.get()?.position();
+          const zn = a ? zoneAt(a.x, a.z) : null;
+          insideId = zn?.lotId ?? null;
+          if (zn) {
+            ctx.camera.setView(INDOOR_VIEW);
+            ctx.camera.setHome({ alpha: cam.alpha, beta: INDOOR_VIEW.beta, zoom: INDOOR_VIEW.zoom });
+          } else {
+            ctx.camera.setView(OUTDOOR_VIEW);
+            ctx.camera.setHome();
+          }
+        }
+        lastMode = mode;
+      });
       ctx.markers.add('prop.bench', { x: -4.6, y: 0, z: -3 }, Math.PI / 2);
       for (let z = 8; z < layout.endZ; z += STREET.houseSpacingZ * 2) {
         ctx.markers.add('prop.bench', { x: STREET.sidewalkHalfWidth - 0.6, y: 0, z }, -Math.PI / 2);
@@ -205,6 +288,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           routed = true;
           if (location.hash) applyRoute();
         }
+        followZone();
         const near = ctx.panel.isOpen ? null : ctx.interactions.nearest()?.id;
         for (const r of rings) r.update(t, dt, r.id === near);
         for (const room of interiors) room.update(cam.position, t);

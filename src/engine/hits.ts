@@ -13,6 +13,8 @@ export interface HitInfo {
   /** HP removed from destructible targets. */
   damage: number;
   knockdown: boolean;
+  /** Seconds the target can't move (frost). */
+  stun?: number;
 }
 
 /** Anything that can be hit: players now, destructible objects later. */
@@ -48,6 +50,14 @@ export class HitSystem {
       if (horiz <= radius + t.radius && Math.abs(p.y - center.y) <= radius + t.halfHeight) out.push(t);
     }
     return out;
+  }
+
+  all(): IterableIterator<Hittable> {
+    return this.targets.values();
+  }
+
+  get(id: string): Hittable | undefined {
+    return this.targets.get(id);
   }
 
   /** Nearest target within `range` and `maxAngle` of the facing direction (soft auto-aim). */

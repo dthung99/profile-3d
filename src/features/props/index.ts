@@ -1,4 +1,5 @@
 import type { Feature } from '../../engine/index.ts';
+import '../../contracts/game.ts';
 import { Debris } from './Debris.ts';
 import { Materials, PROP_DEFS } from './defs.ts';
 import { Prop } from './Prop.ts';
@@ -40,6 +41,7 @@ export const propsFeature: Feature = {
         if (p.brokeBy) {
           const c = p.position();
           debris.spawn(c, p.def.debris.count, p.def.debris.size, p.def.debris.colors, p.brokeBy.dirX, p.brokeBy.dirZ);
+          if (p.def.coins) ctx.bus.emit('loot.drop', { x: c.x, y: c.y, z: c.z, coins: p.def.coins });
           p.brokeBy = null;
         }
       }

@@ -22,6 +22,10 @@ import { Fade } from './ui/Fade.ts';
 import { Markers } from './Markers.ts';
 import { Panel } from './ui/Panel.ts';
 import { Models } from './Models.ts';
+import { Bus, State } from './State.ts';
+import { Save } from './Save.ts';
+import { Sfx } from './Sfx.ts';
+import { Hud } from './ui/Hud.ts';
 
 /** Shadow box (meters) around the camera target. */
 const SHADOW_RANGE = 40;
@@ -58,6 +62,16 @@ export interface GameContext {
   castShadow(mesh: AbstractMesh): void;
   /** glTF model library (load once, spawn copies). */
   models: Models;
+  /** Shared values between features (keys come from src/contracts). */
+  state: State;
+  /** Messages between features (names come from src/contracts). */
+  bus: Bus;
+  /** Progress kept between visits (localStorage). */
+  save: Save;
+  /** Little synthesized sounds. */
+  sfx: Sfx;
+  /** Top-left stats and buttons, toasts, popups, banners, settings. */
+  hud: Hud;
   /** Called after every fixed simulation step. */
   onTick(fn: () => void): void;
   /** Called every rendered frame. alpha = position between the last two ticks (0..1). */
@@ -111,7 +125,10 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
   const actions = new ActionMap(new Input(opts.canvas));
   const panel = new Panel(actions);
   const actor = new ActorSlot();
-  const interactions = new Interactions(actions, panel, actor);
+  const save = new Save();
+  const sfx = new Sfx();
+  const interactions = new Interactions(actions, panel, actor, save);
+  const hud = new Hud(actions, panel, save, sfx);
   const fade = new Fade(actions);
   const ctx: GameContext = {
     engine,
@@ -146,6 +163,11 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
     },
     castShadow: (mesh) => shadows.addShadowCaster(mesh, false),
     models: new Models(scene, (mesh) => shadows.addShadowCaster(mesh, false)),
+    state: new State(),
+    bus: new Bus(),
+    save,
+    sfx,
+    hud,
     onTick: (fn) => tickListeners.push(fn),
     onFrame: (fn) => frameListeners.push(fn),
   };
@@ -160,6 +182,7 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
       ctx.sim.step();
       for (const fn of tickListeners) fn();
       ctx.interactions.update();
+      hud.update();
     });
     for (const fn of frameListeners) fn(alpha, dt);
     ctx.camera.update();

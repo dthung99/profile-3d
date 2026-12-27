@@ -12,7 +12,7 @@ Status: 💬 discussing · ✅ agreed · 🔨 building · ✔️ done · ❌ dro
 
 ## User's ideas
 
-### U1. God view (second camera mode) 💬
+### U1. God view (second camera mode) ✔️
 
 Two modes: the normal **play view** (walk the character) and a **god view** (fly around freely).
 
@@ -31,7 +31,7 @@ Notes from discussion:
 - ✅ **Descend** at the spot the camera is looking at (doubles as fast travel); the body fades away.
 - ✅ **Sidebar** lists houses and rooms (Customization Group, Starack, Projects, Education, Basement); clicking a room flies inside it.
 
-### U2. Equipment 💬
+### U2. Equipment ✔️
 
 Items that change what the character can do. Draft from Claude, to discuss:
 
@@ -53,7 +53,7 @@ Items that change what the character can do. Draft from Claude, to discuss:
 
 - No off-hand slot (clashes with attack animations, a lot of 3D work for little gain).
 
-### U4. Store & first visit 💬
+### U4. Store & first visit ✔️
 
 - ✅ A **store with a shopkeeper NPC** on the starting plaza, on the right side (opposite the welcome sign, where the crates are now).
 - ✅ The character **spawns at the store**. The store area is a **safe zone** (no bots).
@@ -64,12 +64,12 @@ Items that change what the character can do. Draft from Claude, to discuss:
   - ✅ **Open-air market stall** with a counter and awning (visible from the street).
   - ✅ **Reset progress** button in settings.
 
-### U5. HUD buttons ✅
+### U5. HUD buttons ✔️
 
 - ✅ A **settings** button (reset progress, mute, …) and a **bag** button (inventory: equip/unequip what you bought).
 - ✅ Layout: top-left shows ❤️ hearts and 🪙 coins; under it a row of round buttons: 🎒 bag (I), 👁 god view (K), ⚙️ settings. The top-right keeps the camera controls. The god-view sidebar slides in on the left.
 
-### U3. NPCs & enemies 💬
+### U3. NPCs & enemies ✔️
 
 - ✅ **Several NPC types:**
 
@@ -88,7 +88,7 @@ Items that change what the character can do. Draft from Claude, to discuss:
 - Gentle difficulty: hunters few and slow, attacks with a visible wind-up.
 - Open: always on, or a peaceful toggle in settings?
 
-### U6. Coins & skill badges 💬
+### U6. Coins & skill badges ✔️
 
 Two currencies: 🪙 **coins** and **skill badges** (the floating tech logos in each house).
 
@@ -154,3 +154,20 @@ Two currencies: 🪙 **coins** and **skill badges** (the floating tech logos in 
 ## Decisions
 
 _(agreed items, with notes on how they should work)_
+
+## How to add things (built)
+
+Everything is data. Features talk through `ctx.state` / `ctx.bus`, typed in `src/contracts/game.ts`.
+
+| To add…               | Edit                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| An item               | one entry in `src/features/gear/items.ts` (slot, price, `mods` and/or `swing`); its look in `gear/looks.ts` (optional: falls back to none) |
+| A new power (mod)     | a key in `Mods` (`contracts/game.ts`), then read it in `player/PlayerSim.ts` (movement) or `gear/index.ts` (coins, magnet…)                |
+| A weapon attack shape | a case in `gear/weapons.ts` `fire()`                                                                                                       |
+| An NPC kind           | one entry in `src/features/npcs/defs.ts` (model, brain, hp, speed, coins, cap, hint lines); a new behavior = a brain in `npcs/Npc.ts`      |
+| Coins from a prop     | `coins` on its def in `src/features/props/defs.ts`                                                                                         |
+| A HUD button / stat   | `ctx.hud.button({ id, icon, key, onClick })` / `ctx.hud.stat(id)` from any feature                                                         |
+| A setting             | `ctx.hud.setting({ kind: 'toggle', … })`; persist with `ctx.save`                                                                          |
+| A god-view place      | `places` state, set by `features/city`                                                                                                     |
+
+Progress lives in localStorage (`portfolio-city.v1.*`); ⚙️ → "Reset progress" clears it.

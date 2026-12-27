@@ -39,4 +39,4 @@ src/
 
 ## Credits
 
-3D models: [KayKit](https://kaylousberg.com) City Builder Bits, Furniture Bits and Adventurers by Kay Lousberg (CC0), and [Kenney](https://kenney.nl) starter kits (MIT). Details in `public/models/CREDITS.md`.
+3D models: [KayKit](https://kaylousberg.com) City Builder Bits, Furniture Bits, Adventurers and Skeletons by Kay Lousberg (CC0), and [Kenney](https://kenney.nl) starter kits (MIT). Details in `public/models/CREDITS.md`.

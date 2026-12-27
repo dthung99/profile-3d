@@ -8,10 +8,12 @@ import {
   type Simulation,
   type Vec3,
 } from '../../engine/index.ts';
+import type { Loadout, Mods } from '../../contracts/game.ts';
 import type { PlayerInput } from './input.ts';
 import { PLAYER as P } from './tuning.ts';
 
-export type PlayerState = 'idle' | 'walk' | 'run' | 'air' | 'dash' | 'punch' | 'hitstun' | 'knockdown' | 'getup';
+export type PlayerState =
+  'idle' | 'walk' | 'run' | 'air' | 'dash' | 'punch' | 'swing' | 'hitstun' | 'knockdown' | 'getup' | 'dead';
 
 /** Everything a view needs to draw the character. */
 export interface PlayerSnapshot {
@@ -22,6 +24,12 @@ export interface PlayerSnapshot {
   state: PlayerState;
   stateTime: number;
   combo: number;
+  /** Blinking after a hit (can't be hurt). */
+  blink: boolean;
+  /** Holding jump in the air with wings, cape or jetpack. */
+  floating: boolean;
+  /** The equipped weapon's swing, while swinging. */
+  move: string | null;
 }
 
 const FREE_STATES: ReadonlySet<PlayerState> = new Set(['idle', 'walk', 'run', 'air']);
@@ -40,12 +48,32 @@ export class PlayerSim implements Hittable {
   yaw = 0;
   grounded = false;
 
+  /** Equipment effects and weapon (set by the feature from ctx.state). */
+  mods: Mods = {};
+  weapon: Loadout['weapon'] = null;
+  hp: number = P.hearts;
+  /** A weapon swing reached its hit moment this tick (the feature emits it, then clears it). */
+  swingFired = false;
+  /** Blocked a hit with the shield this tick. */
+  shieldPopped = false;
+  /** Wings stamina 0..1. */
+  stamina = 1;
+  /** Why we're dead: K (self) or out of hearts (hit). */
+  deathCause: 'self' | 'hit' = 'self';
+  private fired = false;
+  private invuln = 0;
+  private shieldCooldown = 0;
+  private regenTime = 0;
+  private airJumps = 0;
+  private airDashes = 0;
+  private hoverLeft = 0;
+  private floating = false;
+
   private vx = 0;
   private vy = 0;
   private vz = 0;
   private comboQueued = false;
   private dashCooldown = 0;
-  private airDashUsed = false;
   private pendingHit: HitInfo | null = null;
   private readonly hitThisSwing = new Set<string>();
 
@@ -76,23 +104,78 @@ export class PlayerSim implements Hittable {
   }
 
   canBeHit(): boolean {
-    return this.state !== 'knockdown' && this.state !== 'getup'; // can't be hit while down
+    // Not while down, dead or blinking after a hit.
+    return this.state !== 'knockdown' && this.state !== 'getup' && this.state !== 'dead' && this.invuln <= 0;
   }
 
   onHit(hit: HitInfo): void {
     this.pendingHit = hit; // applied at the start of our next step: order-independent
   }
 
+  get maxHp(): number {
+    return P.hearts + (this.mods.hearts ?? 0);
+  }
+
+  get shieldReady(): boolean {
+    return (this.mods.shield ?? 0) > 0 && this.shieldCooldown <= 0;
+  }
+
+  /** Drop dead where you stand. */
+  kill(): void {
+    if (this.state === 'dead') return;
+    this.hp = 0;
+    this.deathCause = 'self';
+    this.vx = this.vz = 0;
+    this.setState('dead');
+  }
+
+  /** Stand up somewhere, full hearts. */
+  revive(pos: Vec3, yaw: number): void {
+    this.teleport(pos, yaw);
+    this.hp = this.maxHp;
+    this.invuln = 2;
+  }
+
+  /** Add velocity (grappling hook, blasts). */
+  impulse(x: number, y: number, z: number): void {
+    if (this.state === 'dead') return;
+    this.vx += x;
+    this.vz += z;
+    if (y) {
+      this.vy = Math.max(this.vy, 0) + y;
+      this.grounded = false;
+    }
+  }
+
   // ---- Simulation ----
   step(input: PlayerInput, dt: number): void {
     this.stateTime += dt;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
-    if (this.grounded) this.airDashUsed = false;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
+    this.hp = Math.min(this.hp, this.maxHp);
+    if (this.grounded) {
+      this.airDashes = 0;
+      this.airJumps = 0;
+      this.hoverLeft = this.mods.hover ?? 0;
+      this.stamina = Math.min(1, this.stamina + dt / 2);
+    }
+    // Heart amulet: slowly heal.
+    const regen = this.mods.regen ?? 0;
+    if (regen > 0 && this.hp < this.maxHp && this.state !== 'dead') {
+      this.regenTime += dt * regen;
+      if (this.regenTime >= P.regenEvery) {
+        this.regenTime = 0;
+        this.hp++;
+      }
+    }
     if (this.pendingHit) this.applyHit(this.pendingHit);
+    this.floating = false;
 
     if (FREE_STATES.has(this.state)) this.stepFree(input, dt);
     else if (this.state === 'dash') this.stepDash();
     else if (this.state === 'punch') this.stepPunch(input, dt);
+    else if (this.state === 'swing') this.stepSwing(dt);
     else this.stepReaction(dt);
 
     this.move(dt);
@@ -100,7 +183,18 @@ export class PlayerSim implements Hittable {
 
   snapshot(): PlayerSnapshot {
     const p = this.body.translation();
-    return { x: p.x, y: p.y, z: p.z, yaw: this.yaw, state: this.state, stateTime: this.stateTime, combo: this.combo };
+    return {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      yaw: this.yaw,
+      state: this.state,
+      stateTime: this.stateTime,
+      combo: this.combo,
+      blink: this.invuln > 0 && this.state !== 'dead',
+      floating: this.floating,
+      move: this.state === 'swing' ? (this.weapon?.move ?? null) : null,
+    };
   }
 
   teleport(pos: Vec3, yaw: number): void {
@@ -121,21 +215,30 @@ export class PlayerSim implements Hittable {
   private stepFree(input: PlayerInput, dt: number): void {
     const len = Math.hypot(input.moveX, input.moveZ);
     const moving = len > 0.1;
-    const speed = input.run ? P.runSpeed : P.walkSpeed;
+    const speed = (input.run ? P.runSpeed : P.walkSpeed) * (this.mods.runMul ?? 1);
     const tx = moving ? (input.moveX / len) * speed : 0;
     const tz = moving ? (input.moveZ / len) * speed : 0;
-    const accel = this.grounded ? P.groundAccel : P.airAccel;
+    const accel = this.grounded ? P.groundAccel : P.airAccel * (this.mods.glide || this.mods.fly ? 2 : 1);
     this.vx = damp(this.vx, tx, accel, dt);
     this.vz = damp(this.vz, tz, accel, dt);
     if (moving) this.yaw = turnTowards(this.yaw, Math.atan2(input.moveX, input.moveZ), P.turnSpeed * dt);
 
-    if (this.grounded && input.jump) {
-      this.vy = P.jumpSpeed;
-      this.grounded = false;
+    const jumpMul = this.mods.jumpMul ?? 1;
+    if (input.jump) {
+      if (this.grounded) {
+        this.vy = P.jumpSpeed * jumpMul;
+        this.grounded = false;
+      } else if (this.airJumps < (this.mods.airJumps ?? 0)) {
+        this.airJumps++;
+        this.vy = P.jumpSpeed * 0.9 * jumpMul; // rocket sneakers
+      }
     }
-    if (input.dash && this.dashCooldown === 0 && (this.grounded || !this.airDashUsed)) {
+    if (!this.grounded && input.jumpHeld && !input.jump) this.stepFloat(dt);
+    const maxAirDashes = 1 + (this.mods.airDashes ?? 0);
+    if (input.dash && this.dashCooldown === 0 && (this.grounded || this.airDashes < maxAirDashes)) {
       return this.startDash(moving ? Math.atan2(input.moveX, input.moveZ) : this.yaw);
     }
+    if (input.attack && this.weapon) return this.startSwing();
     if (this.grounded && input.attack) return this.startPunch(1);
 
     const next: PlayerState = !this.grounded ? 'air' : !moving ? 'idle' : input.run ? 'run' : 'walk';
@@ -149,7 +252,46 @@ export class PlayerSim implements Hittable {
     this.vz = Math.cos(yaw) * P.dash.speed;
     this.vy = 0;
     this.dashCooldown = P.dash.cooldown;
-    if (!this.grounded) this.airDashUsed = true;
+    if (!this.grounded) this.airDashes++;
+  }
+
+  /** Holding jump in the air: wings fly up (stamina), jetpack hovers, cape glides down. */
+  private stepFloat(dt: number): void {
+    const m = this.mods;
+    if (m.fly && this.stamina > 0) {
+      this.vy = damp(this.vy, P.flySpeed, 6, dt);
+      this.stamina = Math.max(0, this.stamina - dt / P.flyTime);
+      this.floating = true;
+    } else if (m.hover && this.hoverLeft > 0 && this.vy < 1) {
+      this.vy = damp(this.vy, 0.4, 10, dt);
+      this.hoverLeft -= dt;
+      this.floating = true;
+    } else if (m.glide && this.vy < -P.glideFall) {
+      this.vy = -P.glideFall;
+      this.floating = true;
+    }
+  }
+
+  /** Weapon: one swing; the gear feature does the hitting at the hit moment. */
+  private startSwing(): void {
+    this.setState('swing');
+    this.fired = false;
+    const me = this.position();
+    const target = this.sim.hits.nearestInFront(me, this.yaw, P.aimRange * 1.5, P.aimAngle, this.id);
+    if (target) {
+      const t = target.position();
+      this.yaw = Math.atan2(t.x - me.x, t.z - me.z);
+    }
+  }
+
+  private stepSwing(dt: number): void {
+    const time = this.weapon?.time ?? 0.4;
+    if (this.grounded) {
+      this.vx = damp(this.vx, 0, 12, dt);
+      this.vz = damp(this.vz, 0, 12, dt);
+    }
+    if (!this.fired && this.stateTime >= time * 0.4) this.fired = this.swingFired = true;
+    if (this.stateTime >= time) this.setState(this.grounded ? 'idle' : 'air');
   }
 
   private stepDash(): void {
@@ -225,6 +367,23 @@ export class PlayerSim implements Hittable {
 
   private applyHit(hit: HitInfo): void {
     this.pendingHit = null;
+    if (this.state === 'dead') return;
+    if (this.shieldReady) {
+      // Wizard hat: the hit bounces off.
+      this.shieldCooldown = P.shieldEvery;
+      this.shieldPopped = true;
+      this.invuln = 0.5;
+      return;
+    }
+    this.hp = Math.max(0, this.hp - Math.max(1, Math.round(hit.damage)));
+    if (this.hp <= 0) {
+      this.vx = hit.dirX * hit.force;
+      this.vz = hit.dirZ * hit.force;
+      this.deathCause = 'hit';
+      this.setState('dead');
+      return;
+    }
+    this.invuln = P.invuln;
     this.vx = hit.dirX * hit.force;
     this.vz = hit.dirZ * hit.force;
     this.vy = hit.knockdown ? P.knockLift : Math.max(this.vy, 0);
@@ -242,6 +401,7 @@ export class PlayerSim implements Hittable {
 
   // ---- Physics ----
   private move(dt: number): void {
+    if (this.mods.noclip && this.state !== 'dead') return this.moveGhost(dt);
     if (this.state === 'dash')
       this.vy = 0; // dashes fly straight
     else this.vy -= P.gravity * dt;
@@ -253,6 +413,47 @@ export class PlayerSim implements Hittable {
 
     const p = this.body.translation();
     const next = { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z };
+    if (next.y < P.fallResetY) {
+      Object.assign(next, this.spawn);
+      this.vx = this.vy = this.vz = 0;
+    }
+    this.body.setNextKinematicTranslation(next);
+  }
+
+  /** Height to stand at over (x, z): the ground top + half the capsule, or null over the void. */
+  groundAt(x: number, z: number): number | null {
+    const hit = this.sim.world.castRay(
+      new RAPIER.Ray({ x, y: 30, z }, { x: 0, y: -1, z: 0 }),
+      60,
+      true,
+      undefined,
+      undefined,
+      this.collider,
+    );
+    return hit ? 30 - hit.timeOfImpact + P.halfHeight + P.radius + 0.05 : null;
+  }
+
+  /** Pet bug: no walls. Only the ground (a ray down) stops you. */
+  private moveGhost(dt: number): void {
+    if (this.state !== 'dash') this.vy -= P.gravity * dt;
+    else this.vy = 0;
+    const p = this.body.translation();
+    const next = { x: p.x + this.vx * dt, y: p.y + this.vy * dt, z: p.z + this.vz * dt };
+    const feet = P.halfHeight + P.radius;
+    const hit = this.sim.world.castRay(
+      new RAPIER.Ray({ x: next.x, y: p.y + 0.5, z: next.z }, { x: 0, y: -1, z: 0 }),
+      40,
+      false,
+      undefined,
+      undefined,
+      this.collider,
+    );
+    const ground = hit ? p.y + 0.5 - hit.timeOfImpact : -Infinity;
+    if (next.y - feet <= ground + 0.02) {
+      next.y = ground + feet;
+      if (this.vy < 0) this.vy = 0;
+      this.grounded = true;
+    } else this.grounded = false;
     if (next.y < P.fallResetY) {
       Object.assign(next, this.spawn);
       this.vx = this.vy = this.vz = 0;
