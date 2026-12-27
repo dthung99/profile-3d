@@ -101,8 +101,9 @@
       .ld-card {
         position: relative;
         z-index: 1;
-        width: min(440px, calc(100vw - 40px));
-        padding: 26px 28px 22px;
+        box-sizing: border-box;
+        width: min(440px, calc(100vw - 32px));
+        padding: 26px clamp(16px, 5vw, 28px) 22px;
         text-align: center;
         background: #fdfcf7;
         border: 3px solid #2b2d42;
