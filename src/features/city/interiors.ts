@@ -4,7 +4,7 @@ import type { CameraView, Lighting, SpawnOptions } from '../../engine/index.ts';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
-import type { Collider } from '@dimforge/rapier3d-compat';
+import type { Collider } from '@dimforge/rapier3d';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Experience, InteriorTheme, Profile } from '../../content/profile.ts';

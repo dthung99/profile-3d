@@ -21,6 +21,7 @@ const SOUNDS = {
  */
 export const npcsFeature: Feature = {
   name: 'npcs',
+  models: ALL_NPC_MODELS,
   async setup(ctx) {
     await ctx.models.load(...ALL_NPC_MODELS);
     const zones = ctx.state.get('npcZones') ?? [];
@@ -61,6 +62,7 @@ export const npcsFeature: Feature = {
         setTimeout(() => respawn(def), RESPAWN * 1000 * (def.brain === 'thief' ? 3 : 1));
       };
       ctx.sim.hits.add(npc);
+      ctx.sim.crowd.add(npc.crowd);
       npcs.push(npc);
       return npc;
     };
@@ -125,6 +127,7 @@ export const npcsFeature: Feature = {
         if (npc.active) npc.step(dt, world);
         if (npc.gone) {
           ctx.sim.hits.remove(npc.id);
+          ctx.sim.crowd.remove(npc.id);
           npc.dispose();
           npcs.splice(i, 1);
         }

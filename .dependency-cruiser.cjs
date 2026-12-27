@@ -53,6 +53,7 @@ module.exports = {
     enhancedResolveOptions: {
       exportsFields: ['exports'],
       conditionNames: ['import', 'types', 'default'],
+      mainFields: ['module', 'main', 'types'], // Rapier only has "module"
       extensions: ['.ts', '.js', '.mjs', '.json'],
     },
   },

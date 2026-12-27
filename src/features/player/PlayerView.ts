@@ -14,13 +14,17 @@ const HURT = new Color3(0.9, 0.2, 0.2);
 const CHARGE = new Color3(1, 0.55, 0.15);
 const SHIELD = new Color3(0.3, 0.6, 1);
 const BLACK = Color3.Black();
-/** Cute chibi adventurers (KayKit, CC0). Pick another with ?char=mage (or knight, rogue_hooded, barbarian). */
-const CHARACTERS = ['Rogue', 'Rogue_Hooded', 'Knight', 'Mage', 'Barbarian'];
+/**
+ * Cute chibi adventurers (KayKit, CC0). The Rogue is the default; the others are outfits from the
+ * shop (looks only). ?char=mage (or knight, rogue_hooded, barbarian) changes the default.
+ */
+export const CHARACTERS = ['Rogue', 'Rogue_Hooded', 'Knight', 'Mage', 'Barbarian'];
 const picked = new URLSearchParams(location.search).get('char')?.toLowerCase();
-const CHARACTER = CHARACTERS.find((c) => c.toLowerCase() === picked) ?? 'Rogue';
-export const CHARACTER_MODEL = `kaykit-adventurers/${CHARACTER}.glb`;
+export const DEFAULT_CHARACTER = CHARACTERS.find((c) => c.toLowerCase() === picked) ?? 'Rogue';
+export const characterModel = (name: string) => `kaykit-adventurers/${name}.glb`;
+export const CHARACTER_MODEL = characterModel(DEFAULT_CHARACTER);
 /** Model height vs. the capsule: the Mage's hat pokes well above it. */
-const MODEL_HEIGHT = HEIGHT * (CHARACTER === 'Mage' ? 1.3 : 1.12);
+const modelHeight = (name: string) => HEIGHT * (name === 'Mage' ? 1.3 : 1.12);
 
 /**
  * Which clip each state plays. `fit` stretches a one-shot clip over that many seconds,
@@ -108,6 +112,14 @@ export class PlayerView {
   private lastTime = 0;
   private readonly bones = new Map<string, TransformNode>();
   private readonly equipped = new Map<string, TransformNode[]>();
+  /** What's worn, to put it back on after an outfit change. */
+  private readonly worn = new Map<string, { make: () => TransformNode; raw: boolean }>();
+  private readonly id: string;
+  private readonly models: Models;
+  private readonly tint: Color3 | null;
+  private model: TransformNode | null = null;
+  /** The character model drawn (an outfit changes it). */
+  character = '';
   /** Seconds the current weapon swing lasts (for the clip speed). */
   weaponTime = 0.4;
   /** Seconds left of the blue shield flash. */
@@ -119,18 +131,39 @@ export class PlayerView {
     this.pose.parent = this.root;
     this.pose.position.y = -HEIGHT / 2; // model origin = feet
 
-    const model = models.spawnSync(CHARACTER_MODEL, `char-${id}`, {
+    this.id = id;
+    // Own materials, so the hit flash (and a tint for others) only affects this character.
+    this.tint = id === 'me' ? null : Color3.FromHexString(color);
+    this.models = models;
+    this.setCharacter(DEFAULT_CHARACTER);
+  }
+
+  /** Swap the character model (outfits); its model must be loaded. Worn items move over. */
+  setCharacter(name: string): void {
+    if (name === this.character) return;
+    this.character = name;
+    const id = this.id;
+    this.current?.stop();
+    this.current = null;
+    for (const g of this.clips.values()) g.dispose();
+    this.clips.clear();
+    this.model?.dispose(false, true);
+    for (const m of this.mats) m.dispose();
+    this.mats.length = 0;
+    this.bones.clear();
+    this.equipped.clear();
+
+    const model = this.models.spawnSync(characterModel(name), `char-${id}`, {
       parent: this.pose,
-      height: MODEL_HEIGHT,
+      height: modelHeight(name),
       clone: true,
     });
-    // Own materials, so the hit flash (and a tint for others) only affects this character.
-    const tint = id === 'me' ? null : Color3.FromHexString(color);
+    this.model = model.root;
     for (const m of model.meshes) {
       m.alwaysSelectAsActiveMesh = true; // skinned: the rest-pose bounds don't follow the animation
       if (!(m.material instanceof StandardMaterial)) continue;
       const mat = m.material.clone(`${m.material.name}-${id}`);
-      if (tint) mat.diffuseColor = tint;
+      if (this.tint) mat.diffuseColor = this.tint;
       m.material = mat;
       this.mats.push(mat);
     }
@@ -142,7 +175,9 @@ export class PlayerView {
       g.stop();
       this.clips.set(g.name.slice(`char-${id}-`.length), g);
     }
-    this.play({ clip: 'Idle', loop: true }, 0);
+    this.entries++; // restart the current state's clip
+    this.play({ clip: 'Idle', loop: true }, this.entries);
+    for (const [slot, w] of this.worn) this.equip(slot, w.make, w.raw);
   }
 
   /** Start a clip when the state (or combo hit) changes; looping clips just update their speed. */
@@ -166,7 +201,9 @@ export class PlayerView {
   equip(slot: string, make: (() => TransformNode) | null, raw = false): void {
     for (const n of this.equipped.get(slot) ?? []) n.dispose(false, true);
     this.equipped.delete(slot);
+    this.worn.delete(slot);
     if (!make) return;
+    this.worn.set(slot, { make, raw });
     const nodes: TransformNode[] = [];
     for (const name of ATTACH[slot] ?? []) {
       const bone = this.bones.get(name);

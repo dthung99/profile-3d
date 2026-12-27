@@ -30,6 +30,7 @@ const ATTACH: Partial<Record<Slot, string>> = {
  */
 export const gearFeature: Feature = {
   name: 'gear',
+  models: [...Object.values(WEAPON_MODELS), SHOPKEEPER_MODEL],
   async setup(ctx) {
     await ctx.models.load(...Object.values(WEAPON_MODELS), SHOPKEEPER_MODEL);
     const wallet = new Wallet(ctx.save);

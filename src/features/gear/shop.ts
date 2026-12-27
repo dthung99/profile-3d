@@ -15,6 +15,7 @@ const DOLL: Record<Slot, string> = {
   companion: '3 / 1',
   feet: '3 / 2',
   charm: '3 / 3',
+  outfit: '1 / 1',
 };
 
 /**
@@ -92,7 +93,8 @@ export class ShopUi {
     }
     side.appendChild(doll);
 
-    const worn = SLOTS.map((s) => w.equippedIn(s.slot)).filter((i): i is ItemDef => !!i);
+    // Powers: what your gear does (outfits are looks only).
+    const worn = SLOTS.map((s) => w.equippedIn(s.slot)).filter((i): i is ItemDef => !!i && !i.outfit);
     side.insertAdjacentHTML(
       'beforeend',
       `<h4>Powers</h4>

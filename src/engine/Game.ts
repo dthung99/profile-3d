@@ -81,6 +81,8 @@ export interface GameContext {
 /** A feature registers its systems, views and actions in setup. */
 export interface Feature {
   name: string;
+  /** Models setup will load: all features' are fetched together at the start, not one feature after another. */
+  models?: readonly string[];
   setup(ctx: GameContext): void | Promise<void>;
 }
 
@@ -173,6 +175,8 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
   };
   const pad = new CameraPad(ctx.camera);
 
+  // Start every feature's downloads at once; each setup's own models.load then just waits for its part.
+  void ctx.models.load(...opts.features.flatMap((f) => f.models ?? [])).catch(() => undefined);
   for (const f of opts.features) await f.setup(ctx);
 
   const fixed = new FixedStep(TICK_DT);

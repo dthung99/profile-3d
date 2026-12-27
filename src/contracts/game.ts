@@ -4,7 +4,7 @@
  */
 
 /** Equipment slots. Hand = what C does; companion follows you; charm = passive bonus. */
-export type Slot = 'head' | 'feet' | 'back' | 'hand' | 'companion' | 'charm';
+export type Slot = 'head' | 'feet' | 'back' | 'hand' | 'companion' | 'charm' | 'outfit';
 
 /**
  * Numeric effects of everything equipped, summed. Missing = 0 (or ×1 for *Mul).
@@ -48,6 +48,8 @@ export interface Loadout {
   mods: Mods;
   /** Equipped hand item: C swings it instead of punching. */
   /** onX: a tool used with X (grappling hook); C stays your normal punches. */
+  /** Outfit: which character model to wear (looks only); null = the default. */
+  outfit: string | null;
   weapon: { id: string; move: SwingMove; time: number; range: number; onX?: boolean } | null;
 }
 

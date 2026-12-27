@@ -1,30 +1,157 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v3.4.50",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
+  "accessors": [
     {
-      "name": "Scene",
-      "nodes": [0]
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1446,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 715,
+      "max": [32767, 13393, 8193],
+      "min": [-32767, -13393, -8193],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 715,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 715,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
     }
   ],
-  "nodes": [
+  "bufferViews": [
     {
-      "mesh": 0,
-      "name": "shelf_B_large_decorated"
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 2892,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 530,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 1446
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 2892,
+      "byteLength": 5720,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 532,
+          "byteLength": 3700,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 715
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 8612,
+      "byteLength": 2860,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 4232,
+          "byteLength": 1906,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 715
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 11472,
+      "byteLength": 5720,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 6140,
+          "byteLength": 3909,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 715
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 0,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "furniturebits_texture",
+      "mimeType": "image/png",
+      "uri": "furniturebits_texture.png"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "shelf_B_large_decorated.bin",
+      "byteLength": 10052
+    },
+    {
+      "byteLength": 17192,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
     }
   ],
   "materials": [
     {
       "name": "furniture_texture",
       "pbrMetallicRoughness": {
+        "roughnessFactor": 0.5,
+        "metallicFactor": 0,
         "baseColorTexture": {
           "index": 0
-        },
-        "metallicFactor": 0,
-        "roughnessFactor": 0.5
+        }
       }
     }
   ],
@@ -34,93 +161,31 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 0,
-            "TEXCOORD_0": 1,
-            "NORMAL": 2
+            "POSITION": 1,
+            "TEXCOORD_0": 2,
+            "NORMAL": 3
           },
-          "indices": 3,
-          "material": 0
+          "mode": 4,
+          "material": 0,
+          "indices": 0
         }
       ]
     }
   ],
-  "textures": [
+  "nodes": [
     {
-      "sampler": 0,
-      "source": 0
+      "name": "shelf_B_large_decorated",
+      "translation": [5.960464477539063e-8, 0.30875736474990845, 0.2500000238170168],
+      "mesh": 0
     }
   ],
-  "images": [
+  "scenes": [
     {
-      "mimeType": "image/png",
-      "name": "furniturebits_texture",
-      "uri": "furniturebits_texture.png"
+      "name": "Scene",
+      "nodes": [0]
     }
   ],
-  "accessors": [
-    {
-      "bufferView": 0,
-      "componentType": 5126,
-      "count": 715,
-      "max": [1.0000001192092896, 0.7175151109695435, 0.5000000596046448],
-      "min": [-1, -0.10000038146972656, -1.1970611168976575e-8],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 1,
-      "componentType": 5126,
-      "count": 715,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 2,
-      "componentType": 5126,
-      "count": 715,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 1446,
-      "type": "SCALAR"
-    }
-  ],
-  "bufferViews": [
-    {
-      "buffer": 0,
-      "byteLength": 8580,
-      "byteOffset": 0,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 5720,
-      "byteOffset": 8580,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 8580,
-      "byteOffset": 14300,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2892,
-      "byteOffset": 22880,
-      "target": 34963
-    }
-  ],
-  "samplers": [
-    {
-      "magFilter": 9729,
-      "minFilter": 9987
-    }
-  ],
-  "buffers": [
-    {
-      "byteLength": 25772,
-      "uri": "shelf_B_large_decorated.bin"
-    }
-  ]
+  "scene": 0,
+  "extensionsUsed": ["EXT_meshopt_compression", "KHR_mesh_quantization"],
+  "extensionsRequired": ["EXT_meshopt_compression", "KHR_mesh_quantization"]
 }

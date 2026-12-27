@@ -3,6 +3,7 @@ export * from './constants.ts';
 export * from './physics.ts';
 export * from './FixedStep.ts';
 export * from './hits.ts';
+export * from './crowd.ts';
 export * from './math.ts';
 export * from './Simulation.ts';
 export { startGame, type GameContext, type Feature, type GameOptions, type Lighting } from './Game.ts';

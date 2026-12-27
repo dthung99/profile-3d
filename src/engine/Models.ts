@@ -1,6 +1,11 @@
 import '@babylonjs/loaders/glTF/glTFFileLoader';
 import '@babylonjs/loaders/glTF/2.0/glTFLoader';
-import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_texture_transform'; // the only extension our models use
+import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_texture_transform';
+// Models are meshopt-compressed (scripts/models/optimize.mjs): quantized and packed geometry + animations.
+import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_mesh_quantization';
+import '@babylonjs/loaders/glTF/2.0/Extensions/EXT_meshopt_compression';
+import { MeshoptCompression } from '@babylonjs/core/Meshes/Compression/meshoptCompression';
+import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
@@ -14,6 +19,11 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
+
+// Babylon fetches the meshopt decoder from its CDN by default; use the bundled one instead
+// (it looks for a global MeshoptDecoder after "loading" the script, so give it an empty one).
+(globalThis as { MeshoptDecoder?: unknown }).MeshoptDecoder = MeshoptDecoder;
+MeshoptCompression.Configuration.decoder.url = 'data:text/javascript,';
 
 export interface SpawnOptions {
   parent?: TransformNode | null;

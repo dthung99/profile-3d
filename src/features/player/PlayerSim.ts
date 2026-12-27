@@ -1,5 +1,7 @@
-import type { Collider, KinematicCharacterController, RigidBody } from '@dimforge/rapier3d-compat';
+import type { Collider, KinematicCharacterController, RigidBody } from '@dimforge/rapier3d';
 import {
+  CHARACTER_GROUPS,
+  MOVE_FILTER,
   RAPIER,
   damp,
   turnTowards,
@@ -98,6 +100,9 @@ export class PlayerSim implements Hittable {
   private jumpHeld = false;
 
   private vx = 0;
+  /** Soft push from other characters this step (m/s, see Crowd). */
+  private pushX = 0;
+  private pushZ = 0;
   /** Seconds left of a grappling-hook zip (no friction, no gravity). */
   private zipLeft = 0;
   private vy = 0;
@@ -120,12 +125,27 @@ export class PlayerSim implements Hittable {
     this.body = sim.world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y, spawn.z),
     );
-    this.collider = sim.world.createCollider(RAPIER.ColliderDesc.capsule(P.halfHeight, P.radius), this.body);
+    this.collider = sim.world.createCollider(
+      RAPIER.ColliderDesc.capsule(P.halfHeight, P.radius).setCollisionGroups(CHARACTER_GROUPS),
+      this.body,
+    );
     this.controller = sim.world.createCharacterController(0.02);
     this.controller.enableAutostep(0.35, 0.2, false);
     this.controller.enableSnapToGround(0.3);
     this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
     sim.hits.add(this);
+    sim.crowd.add({
+      id,
+      radius: P.radius + 0.05,
+      mass: () => 2, // you shove harder than you get shoved
+      solid: () => this.state !== 'dead' && !this.mods.noclip,
+      position: () => this.body.translation(),
+      velocity: () => ({ x: this.vx, z: this.vz }),
+      push: (x, z) => {
+        this.pushX += x;
+        this.pushZ += z;
+      },
+    });
   }
 
   // ---- Hittable ----
@@ -265,6 +285,7 @@ export class PlayerSim implements Hittable {
 
   dispose(): void {
     this.sim.hits.remove(this.id);
+    this.sim.crowd.remove(this.id);
     this.sim.world.removeCharacterController(this.controller);
     this.sim.world.removeRigidBody(this.body);
   }
@@ -601,14 +622,17 @@ export class PlayerSim implements Hittable {
 
   // ---- Physics ----
   private move(dt: number): void {
+    const pushX = this.pushX;
+    const pushZ = this.pushZ;
+    this.pushX = this.pushZ = 0;
     if (this.mods.noclip && this.state !== 'dead') return this.moveGhost(dt);
     if (this.state === 'dash' || (this.state === 'move' && this.special?.startsWith('dash')))
       this.vy = 0; // dashes fly straight
     else if (this.state === 'move' && this.diving) {
       /* the dive sets vy itself */
     } else this.fall(dt);
-    const want = { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt };
-    this.controller.computeColliderMovement(this.collider, want);
+    const want = { x: (this.vx + pushX) * dt, y: this.vy * dt, z: (this.vz + pushZ) * dt };
+    this.controller.computeColliderMovement(this.collider, want, undefined, MOVE_FILTER);
     const m = this.controller.computedMovement();
     // Touching only the ground (no walls): keep the exact horizontal move. The controller's ground
     // contact otherwise adds a tiny sideways nudge every step, and you drift on flat grass.

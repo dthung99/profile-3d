@@ -1,11 +1,11 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d';
 
 export { RAPIER };
 
-let ready: Promise<void> | null = null;
-
-/** Loads Rapier's WASM. Call once (client and server) before creating a Simulation. */
+/**
+ * Rapier's WASM is its own file (vite-plugin-wasm), fetched and compiled when this module loads,
+ * so there's nothing left to wait for. Kept so callers don't change.
+ */
 export function initPhysics(): Promise<void> {
-  ready ??= RAPIER.init();
-  return ready;
+  return Promise.resolve();
 }

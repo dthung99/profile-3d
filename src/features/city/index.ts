@@ -21,6 +21,7 @@ export { SPAWN } from './layout.ts';
 export function cityFeature(profile: Profile = PROFILE): Feature {
   return {
     name: 'city',
+    models: [...ALL_CITY_MODELS, ...INTERIOR_MODELS],
     async setup(ctx) {
       await ctx.models.load(...ALL_CITY_MODELS, ...INTERIOR_MODELS);
       const layout = layoutCity(profile);

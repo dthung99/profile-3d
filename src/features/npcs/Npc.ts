@@ -1,4 +1,4 @@
-import type { Collider, KinematicCharacterController, RigidBody, World } from '@dimforge/rapier3d-compat';
+import type { Collider, KinematicCharacterController, RigidBody, World } from '@dimforge/rapier3d';
 import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -7,7 +7,18 @@ import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuil
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import { RAPIER, damp, turnTowards, type HitInfo, type Hittable, type Models, type Vec3 } from '../../engine/index.ts';
+import {
+  CHARACTER_GROUPS,
+  MOVE_FILTER,
+  RAPIER,
+  damp,
+  turnTowards,
+  type CrowdMember,
+  type HitInfo,
+  type Hittable,
+  type Models,
+  type Vec3,
+} from '../../engine/index.ts';
 import { ENEMY_PREFIX } from '../../contracts/game.ts';
 import type { NpcDef } from './defs.ts';
 
@@ -70,6 +81,9 @@ export class Npc implements Hittable {
   private goal: { x: number; z: number } | null = null;
   private aggro = 0;
   private cooldown = 0;
+  /** Soft push from other characters this step (m/s, see Crowd). */
+  private pushX = 0;
+  private pushZ = 0;
   private stun = 0;
   private flash = 0;
   private lineAt = -1e9;
@@ -102,7 +116,10 @@ export class Npc implements Hittable {
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(pos.x, pos.y + HALF + RADIUS, pos.z),
     );
-    this.collider = world.createCollider(RAPIER.ColliderDesc.capsule(HALF, RADIUS), this.body);
+    this.collider = world.createCollider(
+      RAPIER.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(CHARACTER_GROUPS),
+      this.body,
+    );
     const name = `npc-${n}`;
     const model = models.spawnSync(def.model, name, { height: def.height, clone: true });
     this.root = model.root;
@@ -122,6 +139,24 @@ export class Npc implements Hittable {
       this.clips.set(g.name.slice(name.length + 1), g);
     }
     this.play('Idle', true);
+    this.crowd = this.makeCrowd();
+  }
+
+  // ---- Crowd: characters push each other softly ----
+  readonly crowd: CrowdMember;
+  private makeCrowd(): CrowdMember {
+    return {
+      id: this.id,
+      radius: RADIUS + 0.05,
+      mass: () => (this.state === 'dead' ? 0.6 : 1), // bodies slide easily
+      solid: () => this.active,
+      position: () => this.body.translation(),
+      velocity: () => ({ x: this.vx, z: this.vz }),
+      push: (x, z) => {
+        this.pushX += x;
+        this.pushZ += z;
+      },
+    };
   }
 
   // ---- Hittable ----
@@ -225,7 +260,9 @@ export class Npc implements Hittable {
       this.yaw = turnTowards(this.yaw, Math.atan2(face.x - me.x, face.z - me.z), 10 * dt);
     }
     this.vy -= GRAVITY * dt;
-    this.controller.computeColliderMovement(this.collider, { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt });
+    const want = { x: (this.vx + this.pushX) * dt, y: this.vy * dt, z: (this.vz + this.pushZ) * dt };
+    this.pushX = this.pushZ = 0;
+    this.controller.computeColliderMovement(this.collider, want, undefined, MOVE_FILTER);
     const m = this.controller.computedMovement();
     if (this.controller.computedGrounded() && this.vy < 0) this.vy = 0;
     const next = { x: me.x + m.x, y: me.y + m.y, z: me.z + m.z };

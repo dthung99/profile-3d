@@ -154,9 +154,11 @@ export class Wallet {
   loadout(): Loadout {
     const mods: Mods = {};
     let weapon: Loadout['weapon'] = null;
+    let outfit: string | null = null;
     for (const id of Object.values(this.data.equipped)) {
       const item = id ? ITEM_BY_ID.get(id) : undefined;
       if (!item) continue;
+      if (item.outfit) outfit = item.outfit;
       for (const [k, v] of Object.entries(item.mods ?? {}) as [keyof Mods, number][]) {
         const cur = mods[k];
         mods[k] = k.endsWith('Mul') ? (cur ?? 1) * v : k === 'magnet' ? Math.max(cur ?? 0, v) : (cur ?? 0) + v;
@@ -170,7 +172,7 @@ export class Wallet {
           onX: item.swing.onX,
         };
     }
-    return { mods, weapon };
+    return { mods, weapon, outfit };
   }
 
   private changed(): void {

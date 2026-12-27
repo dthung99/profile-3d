@@ -4,7 +4,7 @@ import { PLAYER_BINDINGS } from './bindings.ts';
 import { NO_INPUT, type PlayerInput } from './input.ts';
 import { PlayerControls } from './PlayerControls.ts';
 import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
-import { CHARACTER_MODEL, PlayerView } from './PlayerView.ts';
+import { CHARACTER_MODEL, characterModel, DEFAULT_CHARACTER, PlayerView } from './PlayerView.ts';
 import { SOUNDS } from './sounds.ts';
 import { StaminaBar } from './staminaBar.ts';
 
@@ -38,6 +38,7 @@ const DUMMY_COLORS = ['#e8a33d', '#d0d0d0', '#b07cc6', '#6cc6a5'];
 export function playerFeature(opts: PlayerOptions = {}): Feature {
   return {
     name: 'player',
+    models: [CHARACTER_MODEL],
     async setup(ctx) {
       await ctx.models.load(CHARACTER_MODEL);
       ctx.actions.bind(PLAYER_BINDINGS);
@@ -61,11 +62,18 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       const me = add('me', '#4f8ef7', opts.spawn ?? { x: 0, y: 1, z: 0 }, () => controls.read());
       opts.dummies?.forEach((pos, i) => add(`dummy-${i}`, DUMMY_COLORS[i % DUMMY_COLORS.length]!, pos, () => NO_INPUT));
 
-      // Equipment → movement and weapon.
+      // Equipment → movement, weapon and outfit.
+      let outfit = DEFAULT_CHARACTER;
       ctx.state.watch('loadout', (l) => {
         me.sim.mods = l.mods;
         me.sim.weapon = l.weapon;
         me.view.weaponTime = l.weapon?.time ?? 0.4;
+        // Outfit: load that character, then swap (the latest choice wins).
+        const want = l.outfit ?? DEFAULT_CHARACTER;
+        outfit = want;
+        void ctx.models.load(characterModel(want)).then(() => {
+          if (outfit === want) me.view.setCharacter(want);
+        });
       });
       ctx.bus.on('player.kill', () => me.sim.kill());
       ctx.bus.on('player.revive', ({ x, z, yaw }) => {

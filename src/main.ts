@@ -9,6 +9,8 @@ import { npcsFeature } from './features/npcs/index.ts';
 import { fxFeature } from './features/fx/index.ts';
 import { mobileFeature } from './features/mobile/index.ts';
 
+// Remember every file loaded (default is 250), so the offline cache gets them all (see below).
+performance.setResourceTimingBufferSize(2000);
 const loading = document.querySelector<HTMLElement>('#loading');
 const debug = new URLSearchParams(location.search).has('debug');
 
@@ -30,6 +32,20 @@ startGame({
 })
   .then((ctx) => {
     if (debug) Object.assign(window, { game: ctx }); // poke at it from the console
+    // Offline cache for returning visitors (built site only: in dev it would serve stale files).
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      // Hand the worker everything this visit loaded, to cache (again when a new deploy's worker takes over).
+      const handOver = (to: ServiceWorker | null | undefined) =>
+        to?.postMessage({
+          cache: [location.href.split('?')[0], ...performance.getEntriesByType('resource').map((e) => e.name)],
+        });
+      navigator.serviceWorker.addEventListener('controllerchange', () => handOver(navigator.serviceWorker.controller));
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then(() => navigator.serviceWorker.ready)
+        .then((reg) => handOver(reg.active))
+        .catch(() => undefined);
+    }
   })
   .catch((err: unknown) => {
     console.error(err);

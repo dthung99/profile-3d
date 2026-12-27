@@ -32,6 +32,7 @@ Tools (dev dependencies, run from the repo root):
 
 - `node scripts/models/inspect.mjs <file>...` — size, ground offset, meshes, animation names.
 - `node scripts/models/trim.mjs in.glb out.glb --keep Idle,Walking_A --drop "Sword|Shield"` — keep only the animations used, drop held props, prune. A KayKit character goes from 3.6 MB to ~750 KB. Keep hats/capes/helmets: they're part of the look.
+- `node scripts/models/optimize.mjs` — run after adding models: meshopt-compresses new ones in place (skips already-compressed files). The game decodes them.
 
 ## 3. Putting models in the scene
 

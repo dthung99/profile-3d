@@ -36,6 +36,8 @@ export interface ItemDef {
   found?: boolean;
   /** 3D look id (looks.ts); defaults to the item id. */
   look?: string;
+  /** Outfits: the character model to wear (looks only, no powers). */
+  outfit?: string;
 }
 
 /**
@@ -274,6 +276,43 @@ export const ITEMS: ItemDef[] = [
     price: { coins: 100, badges: ['backend', 'cloud'] },
     mods: { regen: 1 },
   },
+  // Outfits: another character, looks only.
+  {
+    id: 'outfit-hooded',
+    name: 'Hooded rogue',
+    icon: '🥷',
+    slot: 'outfit',
+    effect: 'Looks only: a sneaky hooded rogue.',
+    price: { coins: 40, badges: [] },
+    outfit: 'Rogue_Hooded',
+  },
+  {
+    id: 'outfit-knight',
+    name: 'Knight',
+    icon: '🛡️',
+    slot: 'outfit',
+    effect: 'Looks only: shiny armor and a big helmet.',
+    price: { coins: 60, badges: [] },
+    outfit: 'Knight',
+  },
+  {
+    id: 'outfit-barbarian',
+    name: 'Barbarian',
+    icon: '🪓',
+    slot: 'outfit',
+    effect: 'Looks only: horns, beard and attitude.',
+    price: { coins: 60, badges: [] },
+    outfit: 'Barbarian',
+  },
+  {
+    id: 'outfit-mage',
+    name: 'Mage',
+    icon: '🧙',
+    slot: 'outfit',
+    effect: 'Looks only: a robe and a very tall hat.',
+    price: { coins: 80, badges: [] },
+    outfit: 'Mage',
+  },
 ];
 
 export const SLOTS: { slot: Slot; name: string; icon: string }[] = [
@@ -283,6 +322,7 @@ export const SLOTS: { slot: Slot; name: string; icon: string }[] = [
   { slot: 'hand', name: 'Hand', icon: '✋' },
   { slot: 'companion', name: 'Companion', icon: '🐾' },
   { slot: 'charm', name: 'Charm', icon: '🔮' },
+  { slot: 'outfit', name: 'Character', icon: '🎭' },
 ];
 
 export const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));

@@ -1,4 +1,4 @@
-import type { Collider, World } from '@dimforge/rapier3d-compat';
+import type { Collider, World } from '@dimforge/rapier3d';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';

@@ -1,4 +1,4 @@
-import type { Collider, World } from '@dimforge/rapier3d-compat';
+import type { Collider, World } from '@dimforge/rapier3d';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
