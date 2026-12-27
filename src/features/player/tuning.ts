@@ -10,8 +10,12 @@ export const PLAYER = {
   groundAccel: 14,
   airAccel: 3,
   turnSpeed: 12,
-  gravity: 25,
-  jumpSpeed: 11, // peak height = jumpSpeed² / (2·gravity) ≈ 2.4 m
+  gravity: 42,
+  jumpSpeed: 13.5, // peak height = jumpSpeed² / (2·gravity) ≈ 2.2 m, up in ~0.32 s
+  fallMul: 1.6, // falling pulls harder than rising: snappy, not floaty
+  jumpCutMul: 2.2, // let go of jump early = a short hop
+  maxFall: 30, // terminal fall speed (m/s)
+  floatGravity: 25, // gravity while wings / jetpack / cape are active (items tuned for it)
   fallResetY: -20,
 
   // Dash (Z): short burst in the move direction (or facing). One air dash per jump.
@@ -43,7 +47,7 @@ export const PLAYER = {
   knockdown: 1.0,
   getup: 0.5,
   knockFriction: 5,
-  knockLift: 4, // upward pop on knockdown
+  knockLift: 7, // upward pop on knockdown (falls with the short-hop gravity)
 
   // Hearts and equipment
   hearts: 5,

@@ -11,8 +11,10 @@ export interface Interactable {
   radius: number;
   /** Shown in the prompt: "Enter — {label}". */
   label: string;
-  /** door = moves you somewhere; content = opens something to read (default). God view lists content only. */
+  /** door = moves you somewhere; content = opens something to read (default). */
   kind?: 'door' | 'content';
+  /** For doors: where it takes you and which way to look there (lets a free camera use the door). */
+  to?: { x: number; z: number; yaw: number };
   onInteract(): void;
 }
 

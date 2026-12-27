@@ -17,7 +17,7 @@ const SOUNDS = {
 /**
  * Skeletons and townsfolk on the street (zones from ctx.state 'npcZones'): hunters chase you,
  * neutrals hit back, guards defend the chest, a thief runs off with coins, townsfolk give hints.
- * Never in safe zones or interiors. Peaceful mode (settings) sends the skeletons home.
+ * Never in safe zones or interiors.
  */
 export const npcsFeature: Feature = {
   name: 'npcs',
@@ -29,21 +29,6 @@ export const npcsFeature: Feature = {
     const controller = ctx.sim.world.createCharacterController(0.02);
     controller.enableAutostep(0.35, 0.2, false);
     controller.enableSnapToGround(0.3);
-
-    let peaceful = ctx.save.get('settings.peaceful', false);
-    ctx.state.set('peaceful', peaceful);
-    ctx.hud.setting({
-      id: 'peaceful',
-      label: '🕊️ Peaceful (no skeletons)',
-      kind: 'toggle',
-      order: 10,
-      get: () => peaceful,
-      set: (on) => {
-        peaceful = on;
-        ctx.save.set('settings.peaceful', on);
-        ctx.state.set('peaceful', on);
-      },
-    });
 
     const bubbles = new Bubbles(ctx);
     const npcs: Npc[] = [];
@@ -106,7 +91,7 @@ export const npcsFeature: Feature = {
 
     const world: NpcWorld = {
       prey: () => {
-        if (peaceful || ctx.state.get('mode') !== 'play') return null;
+        if (ctx.state.get('mode') !== 'play') return null;
         const p = ctx.actor.get()?.position();
         return p && !isSafe(p.x, p.z) ? p : null;
       },
@@ -129,8 +114,7 @@ export const npcsFeature: Feature = {
       for (let i = npcs.length - 1; i >= 0; i--) {
         const npc = npcs[i]!;
         const p = npc.position();
-        const hostile = npc.def.brain !== 'townsfolk';
-        npc.setActive(Math.hypot(p.x - f.x, p.z - f.z) < ACTIVE_RANGE && !(peaceful && hostile));
+        npc.setActive(Math.hypot(p.x - f.x, p.z - f.z) < ACTIVE_RANGE);
         if (npc.active) npc.step(dt, world);
         if (npc.gone) {
           ctx.sim.hits.remove(npc.id);

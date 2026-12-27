@@ -1,4 +1,4 @@
-import type { World } from '@dimforge/rapier3d-compat';
+import type { Collider, World } from '@dimforge/rapier3d-compat';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
@@ -102,17 +102,26 @@ export class Builder {
     }
   }
 
+  /** While set, every collider made is also pushed here (to remove a breakable group later). */
+  capture: Collider[] | null = null;
+
   /** Static box collider. (x, z) is the center on the ground plane; y is the center height. */
-  boxCollider(x: number, y: number, z: number, hw: number, hh: number, hd: number, yaw = 0): void {
-    this.world.createCollider(
+  boxCollider(x: number, y: number, z: number, hw: number, hh: number, hd: number, yaw = 0): Collider {
+    const c = this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(hw, hh, hd)
         .setTranslation(x, y, z)
         .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }),
     );
+    this.capture?.push(c);
+    return c;
   }
 
-  cylinderCollider(x: number, z: number, height: number, radius: number): void {
-    this.world.createCollider(RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(x, height / 2, z));
+  cylinderCollider(x: number, z: number, height: number, radius: number): Collider {
+    const c = this.world.createCollider(
+      RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(x, height / 2, z),
+    );
+    this.capture?.push(c);
+    return c;
   }
 }
 

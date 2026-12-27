@@ -3,7 +3,7 @@ import type { Feature, Vec3 } from '../../engine/index.ts';
 import type { Slot } from '../../contracts/game.ts';
 import { Companion } from './companions.ts';
 import { chip, FAMILIES, familyOf, FAMILY_ORDER } from './families.ts';
-import { ITEM_BY_ID } from './items.ts';
+import { ITEM_BY_ID, STARTER_COINS } from './items.ts';
 import { Looks, WEAPON_MODELS } from './looks.ts';
 import { Loot } from './loot.ts';
 import { ShopUi } from './shop.ts';
@@ -111,15 +111,21 @@ export const gearFeature: Feature = {
         onInteract: () => shop.open('shop'),
       });
     }
-    // First visit: after the intro popup, the shopkeeper says hi.
-    ctx.bus.on('intro.done', () => {
-      if (ctx.save.get('shop.welcomed', false)) return;
-      ctx.save.set('shop.welcomed', true);
-      shop.open(
-        'shop',
-        'Welcome, traveler! Here are <b>30 coins</b>: just enough for <b>Rocket sneakers</b> 👟. Break crates and beat skeletons for more!',
-      );
-    });
+    // First visit: the shop opens by itself (so people know it exists) and the shopkeeper says hi.
+    if (!ctx.save.get('shop.welcomed', false)) {
+      let started = false;
+      ctx.onFrame(() => {
+        if (started || !ctx.actor.get()) return; // wait for the world (and the city's start route) first
+        started = true;
+        setTimeout(() => {
+          ctx.save.set('shop.welcomed', true);
+          shop.open(
+            'shop',
+            `Welcome, traveler! Here are <b>${STARTER_COINS} coins</b>: just enough for <b>Rocket sneakers</b> 👟. Break crates and beat skeletons for more!`,
+          );
+        }, 700);
+      });
+    }
 
     // Coins from crates and enemies; badges from logos.
     ctx.bus.on('loot.drop', ({ x, y, z, coins: n }) => loot.drop({ x, y, z }, n));

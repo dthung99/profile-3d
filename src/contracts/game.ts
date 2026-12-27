@@ -87,7 +87,6 @@ declare module '../engine/State.ts' {
     /** Set by city: where enemies and townsfolk live. */
     npcZones: (Zone & { kind: 'street' | 'guard' })[];
     /** Set by npcs (setting): no enemies. */
-    peaceful: boolean;
     /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
     logos: { id: string; name: string }[];
   }

@@ -8,14 +8,14 @@ const HP = 3;
 
 /**
  * Floating tech logos as targets: smash one (once per game) for its badge and a few coins.
- * It then lies flat on the floor. Graduation cap (xray mod): unbroken logos show through walls.
+ * It shatters along with its stand. Graduation cap (xray mod): unbroken logos show through walls.
  */
 export function breakableLogos(ctx: GameContext, logos: { id: string; logo: RoomLogo }[]): void {
   const broken = new Set(ctx.save.get<string[]>(SAVE_KEY, []));
   const alive: LogoTarget[] = [];
   for (const { id, logo } of logos) {
     if (broken.has(id)) {
-      logo.lay();
+      logo.smash(false);
       continue;
     }
     const t = new LogoTarget(id, logo, () => {
@@ -83,7 +83,7 @@ class LogoTarget implements Hittable {
     if (this.hp > 0) return;
     this.dead = true;
     this.logo.node.scaling.setAll(1);
-    this.logo.lay();
+    this.logo.smash(true);
     this.onBreak();
   }
 

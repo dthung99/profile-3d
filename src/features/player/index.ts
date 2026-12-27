@@ -6,6 +6,7 @@ import { PlayerControls } from './PlayerControls.ts';
 import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
 import { CHARACTER_MODEL, PlayerView } from './PlayerView.ts';
 import { SOUNDS } from './sounds.ts';
+import { StaminaWheel } from './staminaWheel.ts';
 
 export { PLAYER_BINDINGS, type PlayerAction } from './bindings.ts';
 export { NO_INPUT, type PlayerInput } from './input.ts';
@@ -78,6 +79,7 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       let lastShield = false;
       let wasDead = false;
       let lastStamina: number | null = null;
+      let wasDashing = false;
       ctx.sim.addSystem((dt) => {
         for (const p of players) p.sim.step(p.input(), dt);
         const s = me.sim;
@@ -105,6 +107,8 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
           ctx.bus.emit('player.dead', { cause: s.deathCause });
         }
         wasDead = dead;
+        if (s.state === 'dash' && !wasDashing) ctx.sfx.play(...SOUNDS.dash);
+        wasDashing = s.state === 'dash';
         const stamina = s.mods.fly && s.stamina < 1 ? Math.round(s.stamina * 20) / 20 : null;
         if (stamina !== lastStamina) ctx.state.set('stamina', (lastStamina = stamina));
       });
@@ -120,18 +124,16 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         ctx.debug.set('player', `${s.state}${s.combo ? ` ${s.combo}` : ''}`);
         ctx.debug.set('pos', `${s.x.toFixed(1)},${s.z.toFixed(1)}`);
       });
-      // Hearts (and the wings' stamina bar) in the HUD.
+      // Hearts in the HUD; the wings' energy floats beside the character.
       const hearts = ctx.hud.stat('hearts', 0);
       ctx.state.watch('hearts', ({ hp, max, shield }) => {
         const full = '<i class="heart"></i>'.repeat(hp);
         const empty = '<i class="heart empty"></i>'.repeat(Math.max(0, max - hp));
         hearts.innerHTML = `${full}${empty}${shield ? '<i class="shield" title="Shield ready"></i>' : ''}`;
       });
-      const stamina = ctx.hud.stat('stamina', 1);
-      ctx.state.watch('stamina', (v) => {
-        stamina.hidden = v === null;
-        if (v !== null) stamina.innerHTML = `<span style="width:${v * 100}%"></span>`;
-      });
+      const wheel = new StaminaWheel(ctx, me.view.root);
+      ctx.state.watch('stamina', (v) => wheel.set(v));
+      ctx.onFrame(() => wheel.update());
       ctx.camera.follow(me.view.root);
       ctx.actor.set({
         id: me.sim.id,

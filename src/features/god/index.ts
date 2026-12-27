@@ -57,6 +57,8 @@ export const godFeature: Feature = {
       ghost.position.set(f.x, 1, f.z);
       ctx.camera.follow(ghost, 0);
       ctx.camera.setView(GOD_VIEW);
+      ctx.camera.collide = false; // fly over roofs without the camera snapping in
+      ctx.camera.setRotateButtons([0]); // left drag turns, right/middle drag moves the map
       ctx.interactions.enabled = false;
       ctx.state.set('mode', 'god');
       ui.show(true);
@@ -73,15 +75,26 @@ export const godFeature: Feature = {
         const node = ctx.actor.get()?.node;
         if (node) ctx.camera.follow(node);
         ctx.interactions.enabled = true;
+        ctx.camera.collide = true;
+        ctx.camera.setRotateButtons([0, 2]);
         ctx.state.set('mode', 'play');
       });
     };
 
-    ui.onPlace = (p) =>
+    const flyTo = (p: { x: number; z: number; yaw: number }) =>
       void ctx.transition(() => {
         ghost.position.set(p.x, 1, p.z);
         ctx.camera.setBehind(p.yaw);
       });
+    ui.onPlace = flyTo;
+    ui.onDoor = flyTo;
+    ui.onPan = (forward, right) => {
+      const a = ctx.camera.camera.alpha;
+      const fx = -Math.cos(a);
+      const fz = -Math.sin(a);
+      ghost.position.x += fx * forward + fz * right;
+      ghost.position.z += fz * forward - fx * right;
+    };
 
     ctx.onFrame((_a, dt) => {
       if (ctx.state.get('mode') !== 'god') return;
@@ -112,13 +125,20 @@ export const godFeature: Feature = {
   },
 };
 
-/** The sidebar of places and the clickable ring buttons. */
+/** The sidebar of places, and clicking the content rings themselves. */
 class GodUi {
   onPlace: (p: Place) => void = () => {};
+  /** A door ring was clicked: fly the camera to where it leads. */
+  onDoor: (to: { x: number; z: number; yaw: number }) => void = () => {};
+  /** Right/middle drag: move the map by this many meters (camera-relative forward, right). */
+  onPan: (forward: number, right: number) => void = () => {};
   private readonly ctx: GameContext;
   private readonly side: HTMLElement;
-  private readonly layer: HTMLDivElement;
-  private readonly pins = new Map<string, HTMLButtonElement>();
+  /** Hover label over a ring. */
+  private readonly tip: HTMLDivElement;
+  private readonly rings: { spot: Interactable; x: number; y: number; r: number; depth: number }[] = [];
+  private pointer: { x: number; y: number } | null = null;
+  private active = false;
   private readonly world = new Vector3();
   private readonly screen = new Vector3();
 
@@ -127,24 +147,26 @@ class GodUi {
     this.side = document.createElement('aside');
     this.side.className = 'god-side';
     this.side.hidden = true;
-    this.layer = document.createElement('div');
-    this.layer.className = 'god-pins';
-    this.layer.hidden = true;
-    document.body.append(this.layer, this.side);
+    this.tip = document.createElement('div');
+    this.tip.className = 'god-tip';
+    this.tip.hidden = true;
+    document.body.append(this.tip, this.side);
+    this.listen();
     ctx.state.watch('places', (places) => this.renderPlaces(places, descend));
   }
 
   show(on: boolean): void {
-    this.side.hidden = this.layer.hidden = !on;
+    this.active = on;
+    this.side.hidden = !on;
     document.body.classList.toggle('god-mode', on);
-    if (on) for (const pin of this.pins.values()) this.mark(pin);
+    if (!on) this.hover(-1e4, -1e4);
   }
 
   private renderPlaces(places: Place[], descend: () => void): void {
     const groups = new Map<string, Place[]>();
     for (const p of places) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
     this.side.innerHTML = `
-      <header><span class="god-eye">👁</span><div><b>God view</b><small>Arrows fly · click a ring to read</small></div></header>
+      <header><span class="god-eye">👁</span><div><b>God view</b><small>Arrows or right-drag to move · click a ring</small></div></header>
       <nav></nav>
       <footer><button type="button" class="game-btn descend">⬇ Descend here <kbd>K</kbd></button></footer>`;
     const nav = this.side.querySelector('nav')!;
@@ -167,51 +189,112 @@ class GodUi {
     this.side.querySelector('.descend')!.addEventListener('click', () => descend());
   }
 
-  /** Each frame: place a button over every content ring near the camera. */
+  /** Each frame: where every content ring near the camera is on screen (for hover and click). */
   update(focus: Vector3): void {
     const { scene, camera, engine } = this.ctx;
     const w = engine.getRenderWidth();
     const h = engine.getRenderHeight();
     const vp = camera.camera.viewport.toGlobal(w, h);
     const transform = scene.getTransformMatrix();
-    const scaleX = this.layer.clientWidth / w;
-    const scaleY = this.layer.clientHeight / h;
-    const seen = new Set<string>();
+    this.rings.length = 0;
     for (const spot of this.ctx.interactions.all()) {
-      if (spot.kind === 'door') continue;
-      const d = Math.hypot(spot.position.x - focus.x, spot.position.z - focus.z);
-      if (d > RING_RANGE) continue;
-      this.world.set(spot.position.x, spot.position.y + 0.2, spot.position.z);
+      if (spot.kind === 'door' && !spot.to) continue;
+      const { x, y, z } = spot.position;
+      if (Math.hypot(x - focus.x, z - focus.z) > RING_RANGE) continue;
+      this.world.set(x, y + 0.05, z);
       Vector3.ProjectToRef(this.world, Matrix.IdentityReadOnly, transform, vp, this.screen);
       if (this.screen.z < 0 || this.screen.z > 1) continue;
-      seen.add(spot.id);
-      const pin = this.pin(spot);
-      pin.style.transform = `translate(${this.screen.x * scaleX}px, ${this.screen.y * scaleY}px)`;
+      const sx = this.screen.x;
+      const sy = this.screen.y;
+      // On-screen size of the ring: project its edge too.
+      let r = 0;
+      for (const [dx, dz] of [
+        [1, 0],
+        [0, 1],
+      ] as const) {
+        this.world.set(x + dx * spot.radius, y + 0.05, z + dz * spot.radius);
+        Vector3.ProjectToRef(this.world, Matrix.IdentityReadOnly, transform, vp, this.screen);
+        r = Math.max(r, Math.hypot(this.screen.x - sx, this.screen.y - sy));
+      }
+      this.rings.push({ spot, x: sx, y: sy, r: Math.max(r, 24), depth: this.screen.z });
     }
-    for (const [id, pin] of this.pins) pin.hidden = !seen.has(id);
+    if (this.pointer) this.hover(this.pointer.x, this.pointer.y);
   }
 
-  private pin(spot: Interactable): HTMLButtonElement {
-    let pin = this.pins.get(spot.id);
-    if (pin) return pin;
-    pin = document.createElement('button');
-    pin.type = 'button';
-    pin.className = 'god-pin';
-    pin.innerHTML = `<i></i><span>${escape(spot.label)}</span>`;
-    pin.addEventListener('click', () => {
-      pin!.blur();
-      this.ctx.interactions.use(spot);
-      this.mark(pin!);
+  /** The ring under the pointer (canvas pixels), nearest to the camera first. */
+  private ringAt(x: number, y: number): Interactable | null {
+    let best: { spot: Interactable; depth: number } | null = null;
+    for (const r of this.rings) {
+      if (Math.hypot(x - r.x, y - r.y) <= r.r && (!best || r.depth < best.depth)) best = r;
+    }
+    return best?.spot ?? null;
+  }
+
+  private hover(x: number, y: number): void {
+    const spot = this.active ? this.ringAt(x, y) : null;
+    const canvas = this.ctx.engine.getRenderingCanvas();
+    if (canvas) canvas.style.cursor = spot ? 'pointer' : '';
+    this.tip.hidden = !spot;
+    if (!spot) return;
+    const k = canvas ? canvas.clientWidth / this.ctx.engine.getRenderWidth() : 1;
+    const seen = spot.kind !== 'door' && this.ctx.interactions.isSeen(spot.id);
+    this.tip.textContent = `${seen ? '✔ ' : ''}${spot.label}`;
+    this.tip.style.transform = `translate(${x * k}px, ${y * k}px)`;
+  }
+
+  /** Click a ring (not a camera drag) to open what it holds. */
+  private listen(): void {
+    const canvas = this.ctx.engine.getRenderingCanvas();
+    if (!canvas) return;
+    const toCanvas = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const k = this.ctx.engine.getRenderWidth() / rect.width;
+      return { x: (e.clientX - rect.left) * k, y: (e.clientY - rect.top) * k };
+    };
+    let down: { x: number; y: number } | null = null;
+    let pan: { x: number; y: number } | null = null;
+    canvas.addEventListener('contextmenu', (e) => {
+      if (this.active) e.preventDefault();
     });
-    pin.dataset.id = spot.id;
-    this.mark(pin);
-    this.layer.appendChild(pin);
-    this.pins.set(spot.id, pin);
-    return pin;
-  }
-
-  private mark(pin: HTMLButtonElement): void {
-    pin.classList.toggle('seen', this.ctx.interactions.isSeen(pin.dataset.id ?? ''));
+    canvas.addEventListener('pointermove', (e) => {
+      this.pointer = toCanvas(e);
+      if (!pan) return;
+      if (!this.active || !(e.buttons & 6)) {
+        pan = null;
+        canvas.style.cursor = '';
+        return;
+      }
+      const k = this.ctx.camera.metersPerPixel();
+      // Grab the ground: dragging down pulls the map toward you, so the view goes forward.
+      this.onPan((this.pointer.y - pan.y) * k, -(this.pointer.x - pan.x) * k);
+      pan = this.pointer;
+    });
+    canvas.addEventListener('pointerleave', () => {
+      this.pointer = null;
+      this.hover(-1e4, -1e4);
+    });
+    canvas.addEventListener('pointerdown', (e) => {
+      down = toCanvas(e);
+      if (this.active && (e.button === 1 || e.button === 2)) {
+        pan = down;
+        canvas.style.cursor = 'grabbing';
+        e.preventDefault();
+      }
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      const p = toCanvas(e);
+      const click = e.button === 0 && down && Math.hypot(p.x - down.x, p.y - down.y) < 6;
+      down = null;
+      if (pan && !(e.buttons & 6)) {
+        pan = null;
+        canvas.style.cursor = '';
+      }
+      if (!click || !this.active) return;
+      const spot = this.ringAt(p.x, p.y);
+      if (!spot) return;
+      if (spot.kind === 'door' && spot.to) this.onDoor(spot.to);
+      else this.ctx.interactions.use(spot);
+    });
   }
 }
 

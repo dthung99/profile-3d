@@ -41,6 +41,8 @@ export class CameraRig {
   private heightOffset = 0;
   /** Meshes the camera must not go through (walls, roofs). */
   private readonly occluders = new Set<AbstractMesh>();
+  /** Pull in when a wall is between the camera and the target (off for free-flying cameras). */
+  collide = true;
   /** Zoom the user wants; the actual radius is shorter when a wall is in the way. */
   private desiredRadius: number;
   private lastRadius: number;
@@ -148,6 +150,18 @@ export class CameraRig {
    * Converts input axes (forward/back, left/right) to a world-space direction relative
    * to the camera, so "forward" always means "away from the camera". Length ≤ 1.
    */
+  /** Which mouse buttons rotate the view (0 left, 1 middle, 2 right). Free the others for e.g. dragging the map. */
+  setRotateButtons(buttons: number[]): void {
+    const pointers = this.camera.inputs.attached.pointers as unknown as { buttons: number[] } | undefined;
+    if (pointers) pointers.buttons = buttons;
+  }
+
+  /** Ground meters per screen pixel at the target (for dragging the map). */
+  metersPerPixel(): number {
+    const h = this.scene.getEngine().getRenderHeight() || 1;
+    return (2 * this.camera.radius * Math.tan(this.camera.fov / 2)) / h;
+  }
+
   toWorld(forward: number, strafe: number): { x: number; z: number } {
     // Camera sits at (cos α, sin α) from its target, so forward is the opposite.
     const fx = -Math.cos(this.camera.alpha);
@@ -204,7 +218,7 @@ export class CameraRig {
       Math.max(MIN_ZOOM, this.desiredRadius + (c.radius - this.lastRadius)),
     );
     let radius = this.desiredRadius;
-    if (this.occluders.size) {
+    if (this.collide && this.occluders.size) {
       const sb = Math.sin(c.beta);
       this.ray.origin.copyFrom(this.anchor.position);
       this.ray.direction.set(Math.cos(c.alpha) * sb, Math.cos(c.beta), Math.sin(c.alpha) * sb);

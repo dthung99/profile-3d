@@ -407,7 +407,7 @@ kbd {
 .hud-stat[hidden] {
   display: none;
 }
-.hud-coins b {
+.hud-coins > b {
   margin-right: 4px;
   font-size: 18px;
   font-weight: 900;
@@ -436,16 +436,53 @@ kbd {
     transform: scale(0.3);
   }
 }
-.hud-stamina {
-  width: 110px;
-  height: 8px;
-  padding: 2px;
+/* Wings energy: a round meter beside the character (see player/staminaWheel.ts). */
+.stamina-wheel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 0.35s,
+    scale 0.35s;
+  z-index: 4;
 }
-.hud-stamina span {
-  display: block;
-  height: 8px;
-  background: linear-gradient(90deg, #4cc9f0, #80ffdb);
-  border-radius: 6px;
+.stamina-wheel.on {
+  opacity: 1;
+  scale: 1;
+}
+.stamina-wheel svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 0 var(--ink));
+}
+.sw-back {
+  fill: #fffdf7cc;
+  stroke: var(--ink);
+  stroke-width: 9;
+}
+.sw-arc {
+  fill: none;
+  stroke: #80ffdb;
+  stroke-width: 5;
+  stroke-linecap: round;
+  transition: stroke 0.2s;
+}
+.stamina-wheel.low .sw-arc {
+  stroke: #ef476f;
+}
+.stamina-wheel.low {
+  animation: sw-pulse 0.5s ease-in-out infinite alternate;
+}
+@keyframes sw-pulse {
+  to {
+    scale: 1.12;
+  }
 }
 .coin-icon {
   display: inline-block;
@@ -488,19 +525,54 @@ kbd {
   border: 2px solid var(--ink);
   border-radius: 6px;
 }
+/* Badge gems: a glossy hexagon in the family color with its symbol, count beside it. */
 .badge-chip {
-  display: inline-grid;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-style: normal;
+  vertical-align: middle;
+}
+.badge-chip i {
+  position: relative;
+  display: grid;
   place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 2px;
-  font: 800 11px var(--round);
+  width: 22px;
+  height: 24px;
+  font: 900 13px/1 var(--round);
   font-style: normal;
   color: #fff;
-  background: var(--c);
-  border: 2px solid var(--ink);
-  border-radius: 5px;
-  vertical-align: middle;
+  text-shadow: 0 1px 0 #0006;
+  background: var(--ink);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.badge-chip i::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  background:
+    linear-gradient(160deg, #fff8 0 28%, transparent 30%), radial-gradient(circle at 50% 120%, #0003, transparent 60%),
+    var(--c);
+  clip-path: inherit;
+}
+.badge-chip i {
+  isolation: isolate;
+}
+.badge-chip.lang i {
+  font-size: 11px;
+}
+.badge-chip b {
+  min-width: 8px;
+  font: 900 14px var(--round);
+  color: var(--ink);
+}
+.badge-chip.zero {
+  opacity: 0.4;
+  filter: grayscale(0.6);
+}
+.badge-chip + .badge-chip {
+  margin-left: 4px;
 }
 
 /* Toasts, popups, banners */
@@ -732,143 +804,328 @@ kbd {
   left: 21px;
 }
 
-/* ───────────────────────── Shop & bag ───────────────────────── */
-.shop-head {
+/* ───────────────────────── Inventory (shop + bag) ───────────────────────── */
+/* Same window for shop and bag: fixed size, so tabs never make it jump. */
+.panel:has(.inv) {
+  width: min(900px, 100%);
+  height: min(620px, 88vh);
+  max-height: none;
+}
+.panel:has(.inv) .panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 22px 6px;
+}
+.inv {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 18px;
+  height: 100%;
+  min-height: 0;
+}
+.inv h4 {
+  margin: 14px 0 6px;
+  font: 800 11px var(--round);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.inv-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 16px 8px 2px;
+  border-right: 3px dashed #e9dcc4;
+}
+.inv-side h2 {
+  font-size: 24px !important;
+  white-space: nowrap;
+}
+/* Paper doll: head on top, back / you / hand, companion / feet / charm. */
+.inv-doll {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  grid-template-rows: repeat(3, 72px);
+  gap: 10px;
+  justify-content: center;
+  padding: 12px 0;
+  background: radial-gradient(circle at 50% 50%, #fff3d6 0 45%, transparent 46%);
+  border-radius: 16px;
+}
+.inv-figure {
+  grid-area: 2 / 2;
+  display: grid;
+  place-items: center;
+  font-size: 44px;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.inv-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  font-family: var(--round);
+  color: var(--ink);
+  background: #efe6d6;
+  border: 3px solid #b9a88c;
+  border-radius: 14px;
+  box-shadow: inset 0 3px 0 #0000001a;
+  cursor: pointer;
+  transition:
+    transform 0.1s,
+    border-color 0.1s;
+}
+.inv-slot .inv-slot-icon {
+  font-size: 28px;
+  line-height: 1;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.inv-slot small {
+  font-size: 10px;
+  font-weight: 800;
+  color: #8a7a60;
+}
+.inv-slot.full {
+  background: #fff;
+  border-color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+}
+.inv-slot.full .inv-slot-icon {
+  opacity: 1;
+  filter: none;
+}
+.inv-slot.full small {
+  color: var(--ink);
+}
+.inv-slot:hover {
+  transform: translateY(-2px);
+}
+.inv-slot.on {
+  outline: 3px solid #2ec4b6;
+  outline-offset: 2px;
+}
+.inv-powers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.3;
+  list-style: none;
+}
+.inv-powers li {
+  display: flex;
+  gap: 6px;
+}
+.inv-wallet {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
-.shop-wallet {
+.inv-coins {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
-  font: 800 16px var(--round);
-  background: #fff;
-  border: 2px solid var(--ink);
+  font: 900 20px var(--round);
+}
+.inv-chips {
+  display: flex;
+  gap: 4px;
+}
+.inv-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.inv-tabs {
+  display: flex;
+  gap: 6px;
+  padding-right: 36px; /* room for the × */
+  border-bottom: 3px solid var(--ink);
+}
+.inv-tabs button {
+  margin-bottom: -3px;
+  padding: 8px 16px;
+  font: 800 15px var(--round);
+  color: var(--muted);
+  background: #efe6d6;
+  border: 3px solid var(--ink);
+  border-radius: 12px 12px 0 0;
+  cursor: pointer;
+}
+.inv-tabs button.on {
+  color: var(--ink);
+  background: var(--paper);
+  border-bottom-color: var(--paper);
+}
+.inv-tabs em {
+  margin-left: 2px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-style: normal;
+  color: #fff;
+  background: var(--ink);
   border-radius: 999px;
 }
-.shop-greet {
+.inv-greet {
   display: flex;
   gap: 10px;
   align-items: center;
-  padding: 10px 14px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  font-size: 14px;
   background: #fff3d6;
   border: 2px dashed #d4a373;
   border-radius: 12px;
 }
-.shop-greet-face {
-  font-size: 28px;
+.inv-greet-face {
+  font-size: 26px;
 }
-.shop-tabs {
+.inv-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0;
+  gap: 5px;
+  margin: 12px 0 8px;
 }
-.shop-tabs button {
-  padding: 5px 11px;
-  font: 800 13px var(--round);
+.inv-filters button {
+  padding: 3px 10px;
+  font: 700 12px var(--round);
   color: var(--ink);
   background: #fff;
   border: 2px solid var(--ink);
   border-radius: 999px;
   cursor: pointer;
 }
-.shop-tabs button.on {
-  background: var(--ink);
+.inv-filters button.on {
   color: #fff;
+  background: var(--ink);
 }
-.shop-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 12px;
-  padding-bottom: 12px;
-}
-.card {
+.inv-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
+  gap: 8px;
+  padding: 4px 6px 10px 2px;
+}
+.inv-list.badges {
+  padding-top: 12px;
+}
+.inv-item {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
   background: #fff;
   border: 3px solid var(--ink);
   border-radius: 14px;
-  box-shadow: 0 4px 0 var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
 }
-.card.equipped {
+.inv-item.equipped {
   background: #eafff8;
-  outline: 3px solid #2ec4b6;
-  outline-offset: 2px;
+  border-color: #1f9e93;
+  box-shadow: 0 3px 0 #1f9e93;
 }
-.card.secret {
+.inv-item.secret {
   background: repeating-linear-gradient(45deg, #fff, #fff 8px, #f1f3f5 8px, #f1f3f5 16px);
 }
-.card-icon {
-  font-size: 34px;
-  line-height: 1.1;
+.inv-item-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  font-size: 32px;
+  background: #fff3d6;
+  border: 2px solid #e9dcc4;
+  border-radius: 12px;
 }
-.card-name {
-  font: 900 16px var(--round);
+.inv-check {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font: 900 11px var(--round);
+  font-style: normal;
+  color: #fff;
+  background: #2ec4b6;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
 }
-.card-effect {
-  flex: 1;
+.inv-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.inv-item-text b {
+  font: 900 15px var(--round);
+}
+.inv-item-text > span {
   font-size: 13px;
-  line-height: 1.35;
+  line-height: 1.3;
   color: #495057;
 }
-.card-price {
+.inv-price {
   display: flex;
   align-items: center;
   gap: 4px;
-  font: 800 14px var(--round);
+  margin-top: 2px;
+  font: 800 13px var(--round);
 }
-.card-owned {
-  color: #2a9d8f;
+.inv-price .coin-icon {
+  width: 14px;
+  height: 14px;
 }
-.card-found {
+.inv-found {
   font-size: 12px;
   color: var(--muted);
 }
-.card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-.card-why {
-  width: 100%;
-  font-size: 11px;
-  color: #c1121f;
-}
-.bag-slots {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.bag-slot {
+.inv-item-actions {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 8px 4px;
-  font-size: 12px;
-  text-align: center;
-  background: #f1f3f5;
-  border: 2px dashed #adb5bd;
-  border-radius: 12px;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 92px;
 }
-.bag-slot.full {
-  background: #fff;
-  border: 2px solid var(--ink);
+.inv-item-actions .game-btn {
+  padding: 5px 12px;
 }
-.bag-slot-icon {
-  font-size: 26px;
-}
-.bag-slot small {
-  color: var(--muted);
+.inv-why {
+  max-width: 110px;
+  font-size: 11px;
   line-height: 1.2;
+  text-align: center;
+  color: #c1121f;
+}
+.inv-empty {
+  margin: 40px auto;
+  font: 700 16px/1.5 var(--round);
+  text-align: center;
+}
+.inv-empty small {
+  font-weight: 500;
+  color: var(--muted);
+}
+.inv-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 .badges {
   display: flex;
@@ -909,9 +1166,18 @@ kbd {
   font-size: 12px;
   color: var(--muted);
 }
-@media (max-width: 560px) {
-  .bag-slots {
-    grid-template-columns: repeat(3, 1fr);
+@media (max-width: 720px) {
+  .panel:has(.inv) {
+    height: 92vh;
+  }
+  .inv {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .inv-side {
+    max-height: 34vh;
+    border-right: 0;
+    border-bottom: 3px dashed #e9dcc4;
   }
 }
 
@@ -1001,61 +1267,31 @@ body.god-mode .hud-stats {
 .god-side footer .game-btn {
   width: 100%;
 }
-.god-pins,
 .npc-bubbles {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 4;
 }
-.god-pins[hidden] {
-  display: none;
-}
-.god-pin {
-  position: absolute;
+/* God view: label next to the ring under the mouse. */
+.god-tip {
+  position: fixed;
   top: 0;
   left: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: -16px 0 0 -16px;
-  padding: 0 10px 0 0;
-  font: 800 12px var(--round);
+  padding: 4px 10px;
+  font: 800 13px var(--round);
   white-space: nowrap;
   color: var(--ink);
   background: var(--paper);
   border: 3px solid var(--ink);
   border-radius: 999px;
   box-shadow: 0 3px 0 var(--ink);
-  pointer-events: auto;
-  cursor: pointer;
+  translate: 14px -50%;
+  pointer-events: none;
+  z-index: 5;
 }
-.god-pin i {
-  width: 26px;
-  height: 26px;
-  background: radial-gradient(circle, #fff 0 25%, #6fffe9 28% 60%, #2ec4b6 62%);
-  border-radius: 50%;
-  animation: pin-pulse 1.6s ease-in-out infinite;
-}
-.god-pin.seen i {
-  background: radial-gradient(circle, #fff 0 25%, #adb5bd 28% 60%, #6c757d 62%);
-  animation: none;
-}
-.god-pin span {
-  max-width: 0;
-  overflow: hidden;
-  transition: max-width 0.2s;
-}
-.god-pin:hover {
-  z-index: 1;
-}
-.god-pin:hover span {
-  max-width: 260px;
-}
-@keyframes pin-pulse {
-  50% {
-    transform: scale(1.15);
-  }
+.god-tip[hidden] {
+  display: none;
 }
 
 /* ───────────────────────── NPC speech ───────────────────────── */

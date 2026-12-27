@@ -2,7 +2,9 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { CameraView, Lighting, SpawnOptions } from '../../engine/index.ts';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
-import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Scene } from '@babylonjs/core/scene';
+import type { Collider } from '@dimforge/rapier3d-compat';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Experience, InteriorTheme, Profile } from '../../content/profile.ts';
@@ -117,26 +119,89 @@ interface Wall {
   hidden: boolean;
 }
 
-/** A floating tech logo you can smash for its badge; afterwards it lies on the floor like a painting. */
+/** A floating tech logo you can smash for its badge. Broken, its stand shatters and the logo drops to the floor. */
 export interface RoomLogo {
   name: string;
   node: TransformNode;
-  /** Stop floating and lie flat on the floor. */
-  lay(): void;
+  /** Stand shatters away, logo lies on the floor (`animate` = false: already broken on an earlier visit). */
+  smash(animate: boolean): void;
 }
 
-/** Register a floater as a breakable logo. */
-function addLogo(room: Room, name: string, node: TransformNode, flat = true): void {
+/** Furniture built in its own group so it can be smashed away later (not merged, colliders kept). */
+interface Breakable {
+  node: TransformNode;
+  colliders: Collider[];
+}
+
+/** Register a floater as a breakable logo, with the stand it sits on (if any). */
+/** `upright`: a 3D badge (the Scholar cap) sits on the floor instead of lying flat. */
+function addLogo(room: Room, name: string, node: TransformNode, stand?: Breakable, upright = false): void {
   room.logos.push({
     name,
     node,
-    lay: () => {
+    smash: (animate) => {
       const i = room.floaters.findIndex((f) => f.mesh === node);
       if (i >= 0) room.floaters.splice(i, 1);
-      node.rotationQuaternion = null;
-      node.rotation.set(flat ? Math.PI / 2 : 0, room.rand() * Math.PI * 2, 0);
-      node.position.y = flat ? 0.03 : 0.12;
+      if (stand) for (const c of stand.colliders) room.b.world.removeCollider(c, false);
+      // Lying face up on the floor, like a dropped painting.
+      const flat = upright
+        ? { x: 0, y: room.rand() * Math.PI * 2, height: 0.12 }
+        : { x: Math.PI / 2, y: (room.rand() - 0.5) * 0.8, height: 0.03 };
+      if (!animate) {
+        stand?.node.dispose(false, false);
+        node.rotationQuaternion = null;
+        node.rotation.set(flat.x, flat.y, 0);
+        node.position.y = flat.height;
+        return;
+      }
+      if (stand) shatter(room.b.scene, stand.node.getChildren() as TransformNode[], () => stand.node.dispose());
+      drop(room.b.scene, node, flat);
     },
+  });
+}
+
+/** Let a logo fall and tip over onto the floor. */
+function drop(scene: Scene, node: TransformNode, flat: { x: number; y: number; height: number }): void {
+  node.rotationQuaternion = null;
+  const from = { y: node.position.y, rx: node.rotation.x, ry: node.rotation.y };
+  let t = 0;
+  const DURATION = 0.55;
+  const obs = scene.onBeforeRenderObservable.add(() => {
+    t += Math.min(scene.getEngine().getDeltaTime() / 1000, 0.05);
+    const k = Math.min(1, t / DURATION);
+    const e = k * k; // falls faster and faster
+    node.position.y = from.y + (flat.height - from.y) * e;
+    node.rotation.x = from.rx + (flat.x - from.rx) * e;
+    node.rotation.y = from.ry + (flat.y - from.ry) * k;
+    if (k >= 1) scene.onBeforeRenderObservable.remove(obs);
+  });
+}
+
+/** Fling the pieces apart, spinning and shrinking, then call done. */
+function shatter(scene: Scene, parts: TransformNode[], done: () => void): void {
+  const bits = parts.map((n) => ({
+    n,
+    v: new Vector3((Math.random() - 0.5) * 5, 3 + Math.random() * 3, (Math.random() - 0.5) * 5),
+    spin: new Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+    s: n.scaling.clone(),
+  }));
+  for (const { n } of bits) n.rotationQuaternion = null;
+  let t = 0;
+  const DURATION = 0.9;
+  const obs = scene.onBeforeRenderObservable.add(() => {
+    const dt = Math.min(scene.getEngine().getDeltaTime() / 1000, 0.05);
+    t += dt;
+    const k = Math.max(0, 1 - t / DURATION);
+    for (const b of bits) {
+      b.v.y -= 18 * dt;
+      b.n.position.addInPlace(b.v.scale(dt));
+      b.n.rotation.addInPlace(b.spin.scale(dt));
+      b.n.scaling.copyFrom(b.s.scale(k));
+    }
+    if (t >= DURATION) {
+      scene.onBeforeRenderObservable.remove(obs);
+      done();
+    }
   });
 }
 
@@ -181,6 +246,29 @@ class Room {
     this.root.position.set(ox, 0, oz);
   }
 
+  /** Where new furniture goes (the room, or a breakable group while one is being built). */
+  private target: TransformNode | null = null;
+
+  private get into(): TransformNode {
+    return this.target ?? this.root;
+  }
+
+  /** Build furniture into its own group (not merged, colliders recorded) so it can be smashed later. */
+  breakable(name: string, build: () => void): Breakable {
+    const node = new TransformNode(`stand-${name}`, this.b.scene);
+    node.parent = this.root;
+    const colliders: Collider[] = [];
+    this.target = node;
+    this.b.capture = colliders;
+    try {
+      build();
+    } finally {
+      this.target = null;
+      this.b.capture = null;
+    }
+    return { node, colliders };
+  }
+
   rand(): number {
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
@@ -198,8 +286,8 @@ class Room {
     color: string,
     opts: { solid?: boolean; parent?: TransformNode; cast?: boolean; yaw?: number } = {},
   ): Mesh {
-    const m = this.b.box(name, w, h, d, color, { parent: opts.parent ?? this.root, cast: opts.cast ?? true });
-    const parentIsRoot = !opts.parent || opts.parent === this.root;
+    const m = this.b.box(name, w, h, d, color, { parent: opts.parent ?? this.into, cast: opts.cast ?? true });
+    const parentIsRoot = !opts.parent || opts.parent === this.root || opts.parent === this.target;
     m.position.set(x, y + h / 2, z);
     if (opts.yaw) m.rotation.y = opts.yaw;
     if (opts.solid && parentIsRoot) {
@@ -222,7 +310,7 @@ class Room {
     const m = this.b.finish(
       CreateCylinder(name, { height: h, diameterTop: dTop, diameterBottom: dBottom, tessellation: 16 }, this.b.scene),
       color,
-      { parent: this.root },
+      { parent: this.into },
     );
     m.position.set(x, y + h / 2, z);
     if (solid) this.b.cylinderCollider(this.ox + x, this.oz + z, y + h, Math.max(dTop, dBottom) / 2);
@@ -231,7 +319,7 @@ class Room {
 
   sphere(name: string, x: number, y: number, z: number, d: number, color: string): Mesh {
     const m = this.b.finish(CreateSphere(name, { diameter: d, segments: 10 }, this.b.scene), color, {
-      parent: this.root,
+      parent: this.into,
     });
     m.position.set(x, y, z);
     return m;
@@ -251,7 +339,7 @@ class Room {
     align: 'center' | 'left' = 'center',
   ): Mesh {
     const plane = signMesh(this.b, name, w, h, lines, colors, align);
-    plane.parent = wall ? this.wallGroup(wall) : this.root;
+    plane.parent = wall ? this.wallGroup(wall) : this.into;
     plane.position.set(x, y, z);
     // Planes face -z. back wall faces -z (into the room); left faces +x; right faces -x; front faces +z.
     plane.rotation.y = { back: 0, left: -Math.PI / 2, right: Math.PI / 2, front: Math.PI, none: 0 }[wall ?? 'none'];
@@ -268,7 +356,7 @@ class Room {
     z: number,
     opts: SpawnOptions & { solid?: boolean; wall?: 'back' | 'left' | 'right' } = {},
   ): void {
-    const parent = opts.wall ? this.wallGroup(opts.wall) : this.root;
+    const parent = opts.wall ? this.wallGroup(opts.wall) : this.into;
     const { root } = this.b.model(path, `${path}-${x}-${z}`, { ...opts, parent, x, z });
     if (opts.solid) {
       const size = this.b.models.size(path);
@@ -415,15 +503,19 @@ function techStands(
     const r = Math.floor(i / perRow);
     const x = ((i % perRow) - (perRow - 1) / 2) * gap;
     const z = row ? row.z : -3.4 + r * 3.8;
-    const y = stand(x, z);
     const name = names[i];
-    if (!name) continue;
+    if (!name) {
+      stand(x, z); // a spare stand (rows stay even): plain furniture
+      continue;
+    }
+    let y = 0;
+    const furniture = room.breakable(`${name}-${i}`, () => (y = stand(x, z)));
     const rim = room.b.mat(rims[i % rims.length]!, true);
     const { node: plate, glowing } = logoDisc(room.b.scene, name, 0.8, rim, room.root);
     for (const m of glowing) room.glow?.addIncludedOnlyMesh(m);
     plate.position.set(x, y, z);
     room.floaters.push({ mesh: plate, y, phase: i * 0.9 });
-    addLogo(room, name, plate);
+    addLogo(room, name, plate, furniture);
   }
 }
 
@@ -1077,25 +1169,28 @@ function workshop(room: Room, profile: Profile): Exhibit[] {
   list.forEach((p, i) => {
     const x = (i - (list.length - 1) / 2) * gap;
     const z = 2;
-    room.box('stand', x, 0, z, 3, 0.35, 1.8, '#ef8354', { solid: true });
-    room.box('stand-top', x, 0.35, z, 3.1, 0.05, 1.9, '#f8f9fa');
-    room.board(
-      `project-${i}`,
-      null,
-      x,
-      1.7,
-      z,
-      2.8,
-      1.9,
-      [
-        { text: p.name, size: 40, bold: true, wrap: true },
-        { text: p.summary, size: 24, wrap: true },
-      ],
-      { bg: '#ffffff', fg: '#2b2d42' },
-    );
-    room.box('board-post', x, 0.4, z + 0.05, 0.12, 0.45, 0.12, '#495057');
+    // The stand smashes with its logo (the ring still opens the project).
+    const stand = room.breakable(`project-${i}`, () => {
+      room.box('stand', x, 0, z, 3, 0.35, 1.8, '#ef8354', { solid: true });
+      room.box('stand-top', x, 0.35, z, 3.1, 0.05, 1.9, '#f8f9fa');
+      room.board(
+        `project-${i}`,
+        null,
+        x,
+        1.7,
+        z,
+        2.8,
+        1.9,
+        [
+          { text: p.name, size: 40, bold: true, wrap: true },
+          { text: p.summary, size: 24, wrap: true },
+        ],
+        { bg: '#ffffff', fg: '#2b2d42' },
+      );
+      room.box('board-post', x, 0.4, z + 0.05, 0.12, 0.45, 0.12, '#495057');
+    });
     const icon = p.tech[0];
-    if (icon) floatLogo(room, icon, x, 3.15, z, i);
+    if (icon) floatLogo(room, icon, x, 3.15, z, i, stand);
     exhibits.push({
       id: `project-${p.id}`,
       x,
@@ -1310,7 +1405,7 @@ function scholarStack(room: Room, x: number, z: number, url: string): Exhibit {
   tassel.material = room.b.mat('#fbbc04', true);
   room.glow?.addIncludedOnlyMesh(tassel); // a glowing board would wash out to white
   room.floaters.push({ mesh: cap, y: top + 0.7, phase: 3 });
-  addLogo(room, 'Google Scholar', cap, false);
+  addLogo(room, 'Google Scholar', cap, undefined, true);
   return {
     id: 'scholar',
     x,
@@ -1375,12 +1470,12 @@ function githubGraph(room: Room, x: number, z: number, url: string): Exhibit {
   };
 }
 
-function floatLogo(room: Room, name: string, x: number, y: number, z: number, phase: number): void {
+function floatLogo(room: Room, name: string, x: number, y: number, z: number, phase: number, stand?: Breakable): void {
   const { node, glowing } = logoDisc(room.b.scene, name, 0.8, room.b.mat('#6fffe9', true), room.root);
   for (const m of glowing) room.glow?.addIncludedOnlyMesh(m);
   node.position.set(x, y, z);
   room.floaters.push({ mesh: node, y, phase });
-  addLogo(room, name, node);
+  addLogo(room, name, node, stand);
 }
 
 const THEMES: InteriorTheme[] = ['office', 'lab', 'studio'];
@@ -1435,7 +1530,7 @@ export function buildInterior(
   b.mergeStatic(since, (m) => {
     if (ledSet.has(m)) return true;
     for (let p = m.parent; p; p = p.parent) {
-      if (p.name.startsWith('wall-') || moving.includes(p as TransformNode)) return true;
+      if (p.name.startsWith('wall-') || p.name.startsWith('stand-') || moving.includes(p as TransformNode)) return true;
     }
     return false;
   });

@@ -86,7 +86,7 @@ Items that change what the character can do. Draft from Claude, to discuss:
 - Look: KayKit **Skeletons** (CC0, same style and rig as the character); a different variant per type (warrior, mage, rogue, minion) so they're easy to tell apart.
 - Character health (hearts). Dying ties into U1: "YOU ARE DEAD", then god view, descend to respawn.
 - Gentle difficulty: hunters few and slow, attacks with a visible wind-up.
-- Open: always on, or a peaceful toggle in settings?
+- Decided: always on (no peaceful toggle).
 
 ### U6. Coins & skill badges ✔️
 

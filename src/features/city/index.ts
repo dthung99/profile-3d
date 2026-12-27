@@ -114,6 +114,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           radius: 2,
           label: `Go inside ${lot.title}`,
           kind: 'door',
+          to: inside.entry,
           onInteract: () => enters[lot.id]!(),
         });
         ctx.interactions.add({
@@ -122,6 +123,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           radius: 1.3,
           label: 'Go outside',
           kind: 'door',
+          to: { x: x + Math.sin(lot.yaw) * 2.2, z: z + Math.cos(lot.yaw) * 2.2, yaw: lot.yaw + Math.PI }, // look back at the house
           onInteract: () => exits[lot.id]!(),
         });
         rings.push(new DoorRing(`${lot.id}-exit`, ctx.scene, glow, inside.exit.x, inside.exit.z, 0.8));
@@ -132,6 +134,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
             radius: 1.6,
             label: ex.label,
             kind: ex.goTo ? 'door' : 'content',
+            to: ex.goTo,
             onInteract: () => {
               const to = ex.goTo;
               if (to) move(to.x, to.z, to.yaw, to.light);

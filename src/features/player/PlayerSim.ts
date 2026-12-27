@@ -68,6 +68,7 @@ export class PlayerSim implements Hittable {
   private airDashes = 0;
   private hoverLeft = 0;
   private floating = false;
+  private jumpHeld = false;
 
   private vx = 0;
   private vy = 0;
@@ -223,6 +224,7 @@ export class PlayerSim implements Hittable {
     this.vz = damp(this.vz, tz, accel, dt);
     if (moving) this.yaw = turnTowards(this.yaw, Math.atan2(input.moveX, input.moveZ), P.turnSpeed * dt);
 
+    this.jumpHeld = input.jumpHeld || input.jump;
     const jumpMul = this.mods.jumpMul ?? 1;
     if (input.jump) {
       if (this.grounded) {
@@ -404,7 +406,7 @@ export class PlayerSim implements Hittable {
     if (this.mods.noclip && this.state !== 'dead') return this.moveGhost(dt);
     if (this.state === 'dash')
       this.vy = 0; // dashes fly straight
-    else this.vy -= P.gravity * dt;
+    else this.fall(dt);
     this.controller.computeColliderMovement(this.collider, { x: this.vx * dt, y: this.vy * dt, z: this.vz * dt });
     const m = this.controller.computedMovement();
     this.grounded = this.controller.computedGrounded();
@@ -433,9 +435,18 @@ export class PlayerSim implements Hittable {
     return hit ? 30 - hit.timeOfImpact + P.halfHeight + P.radius + 0.05 : null;
   }
 
+  /** Gravity: stronger on the way down, and on the way up once jump is let go (short hop). */
+  private fall(dt: number): void {
+    let g: number = P.gravity;
+    if (this.floating) g = P.floatGravity;
+    else if (this.vy < 0) g *= P.fallMul;
+    else if (!this.jumpHeld || !FREE_STATES.has(this.state)) g *= P.jumpCutMul;
+    this.vy = Math.max(this.vy - g * dt, -P.maxFall);
+  }
+
   /** Pet bug: no walls. Only the ground (a ray down) stops you. */
   private moveGhost(dt: number): void {
-    if (this.state !== 'dash') this.vy -= P.gravity * dt;
+    if (this.state !== 'dash') this.fall(dt);
     else this.vy = 0;
     const p = this.body.translation();
     const next = { x: p.x + this.vx * dt, y: p.y + this.vy * dt, z: p.z + this.vz * dt };

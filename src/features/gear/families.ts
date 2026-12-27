@@ -22,8 +22,13 @@ export function familyOf(tech: string): Family {
   return 'backend';
 }
 
-/** A small colored square for a family (HTML). */
+/** The symbol on each family's gem. */
+const GLYPH: Record<Family, string> = { lang: '{}', backend: '≡', cloud: '☁︎', frontend: '◆', ai: '✦' };
+
+/** A badge gem for a family (HTML), with the count beside it when given (dimmed at 0). */
 export function chip(f: Family, count?: number): string {
   const c = FAMILIES[f];
-  return `<i class="badge-chip" style="--c:${c.color}" title="${c.name}">${count ?? ''}</i>`;
+  const n = count === undefined ? '' : `<b>${count}</b>`;
+  const zero = count === 0 ? ' zero' : '';
+  return `<span class="badge-chip ${f}${zero}" style="--c:${c.color}" title="${c.name} badge"><i>${GLYPH[f]}</i>${n}</span>`;
 }
