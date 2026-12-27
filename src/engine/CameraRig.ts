@@ -158,7 +158,9 @@ export class CameraRig {
 
   /** Ground meters per screen pixel at the target (for dragging the map). */
   metersPerPixel(): number {
-    const h = this.scene.getEngine().getRenderHeight() || 1;
+    const engine = this.scene.getEngine();
+    // In CSS pixels (what a drag measures), whatever the render resolution (phones draw at 2×).
+    const h = engine.getRenderHeight() * engine.getHardwareScalingLevel() || 1;
     return (2 * this.camera.radius * Math.tan(this.camera.fov / 2)) / h;
   }
 

@@ -159,6 +159,8 @@ class GodUi {
     this.active = on;
     this.side.hidden = !on;
     document.body.classList.toggle('god-mode', on);
+    // Phones: start with the places list open; it folds away when you pick one (or tap Places).
+    this.openList(on);
     if (!on) this.hover(-1e4, -1e4);
   }
 
@@ -166,7 +168,8 @@ class GodUi {
     const groups = new Map<string, Place[]>();
     for (const p of places) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
     this.side.innerHTML = `
-      <header><span class="god-eye">👁</span><div><b>God view</b><small>Move: arrows · right-drag</small></div></header>
+      <header><span class="god-eye">👁</span><div><b>God view</b><small>Move: arrows · right-drag</small></div>
+        <button type="button" class="god-toggle" aria-expanded="false">📍 Places</button></header>
       <nav></nav>
       <footer><button type="button" class="game-btn descend">⬇ Descend here <kbd>K</kbd></button></footer>`;
     const nav = this.side.querySelector('nav')!;
@@ -181,12 +184,23 @@ class GodUi {
         b.innerHTML = `<span>${p.icon}</span>${escape(p.label)}`;
         b.addEventListener('click', () => {
           b.blur();
+          this.openList(false); // phones: get the list out of the way to see the place
           this.onPlace(p);
         });
         nav.appendChild(b);
       }
     }
     this.side.querySelector('.descend')!.addEventListener('click', () => descend());
+    // Phones: the list can fold away (only the header and Descend show), to see more of the town.
+    this.side
+      .querySelector('.god-toggle')!
+      .addEventListener('click', () => this.openList(!this.side.classList.contains('open')));
+  }
+
+  private openList(open: boolean): void {
+    this.side.classList.toggle('open', open);
+    document.body.classList.toggle('god-list', open); // phones: the list gets the camera pad's room
+    this.side.querySelector('.god-toggle')?.setAttribute('aria-expanded', String(open));
   }
 
   /** Each frame: where every content ring near the camera is on screen (for hover and click). */

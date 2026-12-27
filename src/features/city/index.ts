@@ -234,16 +234,62 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       const zones = interiors.flatMap((inside, i) =>
         inside.zones.map((zn) => ({ ...zn, lotId: city.doors[i]!.lot.id })),
       );
-      const zoneAt = (x: number, z: number) =>
-        zones.find((zn) => Math.abs(x - zn.x) <= zn.hw + 2 && Math.abs(z - zn.z) <= zn.hd + 2) ?? null;
+      // Two places: the street, and the indoor area where every room sits side by side. Anywhere in
+      // the indoor area (gaps between rooms included) is indoors, lit like the nearest room.
+      const INDOOR_PAD = 150;
+      const area = {
+        x0: Math.min(...zones.map((zn) => zn.x - zn.hw)) - INDOOR_PAD,
+        x1: Math.max(...zones.map((zn) => zn.x + zn.hw)) + INDOOR_PAD,
+        z0: Math.min(...zones.map((zn) => zn.z - zn.hd)) - INDOOR_PAD,
+        z1: Math.max(...zones.map((zn) => zn.z + zn.hd)) + INDOOR_PAD,
+      };
+      /** How far (x, z) is outside a room's floor (0 when on it). */
+      const gap = (zn: (typeof zones)[number], x: number, z: number) =>
+        Math.hypot(Math.max(0, Math.abs(x - zn.x) - zn.hw), Math.max(0, Math.abs(z - zn.z) - zn.hd));
+      /** The room at (x, z): the one you're in, or in the indoor area the nearest one. Null on the street. */
+      const zoneAt = (x: number, z: number) => {
+        if (x < area.x0 || x > area.x1 || z < area.z0 || z > area.z1) return null;
+        let best = zones[0] ?? null;
+        for (const zn of zones) if (best && gap(zn, x, z) < gap(best, x, z)) best = zn;
+        return best;
+      };
       let zone: (typeof zones)[number] | null | undefined;
-      const followZone = () => {
+      // Light eases toward its target instead of snapping (room to room, street to rooms).
+      let target: Lighting | null = null;
+      const followZone = (dt: number) => {
         const f = ctx.camera.focus();
         const zn = zoneAt(f.x, f.z);
-        if (zn === zone) return;
-        zone = zn;
-        ctx.lighting.set(zn ? zn.light : OUTDOOR_LIGHT);
-        city.sky.setEnabled(!zn);
+        if (zn !== zone) {
+          zone = zn;
+          target = zn ? zn.light : OUTDOOR_LIGHT;
+          city.sky.setEnabled(!zn);
+        }
+        if (!target) return;
+        const cur = ctx.lighting.get();
+        const k = 1 - Math.exp(-dt * 6);
+        const mix = (a: number, b: number) => a + (b - a) * k;
+        const next: Lighting = {
+          sky: cur.sky
+            .clone()
+            .set(mix(cur.sky.r, target.sky.r), mix(cur.sky.g, target.sky.g), mix(cur.sky.b, target.sky.b)),
+          ambient: mix(cur.ambient, target.ambient),
+          ambientColor: cur.ambientColor
+            .clone()
+            .set(
+              mix(cur.ambientColor.r, target.ambientColor.r),
+              mix(cur.ambientColor.g, target.ambientColor.g),
+              mix(cur.ambientColor.b, target.ambientColor.b),
+            ),
+          sun: mix(cur.sun, target.sun),
+        };
+        const left =
+          Math.abs(next.sky.r - target.sky.r) +
+          Math.abs(next.sky.g - target.sky.g) +
+          Math.abs(next.sky.b - target.sky.b) +
+          Math.abs(next.ambient - target.ambient) +
+          Math.abs(next.sun - target.sun);
+        ctx.lighting.set(left < 0.003 ? target : next);
+        if (left < 0.003) target = null;
       };
       // Back from god view: the camera settings of wherever you landed.
       let lastMode = ctx.state.get('mode');
@@ -296,7 +342,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           routed = true;
           if (location.hash) applyRoute();
         }
-        followZone();
+        followZone(dt);
         const near = ctx.panel.isOpen ? null : ctx.interactions.nearest()?.id;
         for (const r of rings) r.update(t, dt, r.id === near);
         for (const room of interiors) room.update(cam.position, t);

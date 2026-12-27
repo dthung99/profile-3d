@@ -99,6 +99,9 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
   await initPhysics();
 
   const engine = new Engine(opts.canvas, true);
+  // Phones have 2–3 screen pixels per CSS pixel: draw at that sharpness (capped at 2 to keep it fast),
+  // or the game looks blurry. Desktops stay at 1, where the frame rate matters more.
+  if (matchMedia('(pointer: coarse)').matches) engine.setHardwareScalingLevel(1 / Math.min(devicePixelRatio || 1, 2));
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.6, 0.8, 0.95, 1);
   // Soft distance fog in the sky color: depth without hard edges where the ground ends.
