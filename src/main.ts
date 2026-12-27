@@ -7,12 +7,14 @@ import { gearFeature } from './features/gear/index.ts';
 import { godFeature } from './features/god/index.ts';
 import { npcsFeature } from './features/npcs/index.ts';
 import { fxFeature } from './features/fx/index.ts';
-import { mobileFeature } from './features/mobile/index.ts';
+import { mobileFeature, playGate } from './features/mobile/index.ts';
 
 // Remember every file loaded (default is 250), so the offline cache gets them all (see below).
 performance.setResourceTimingBufferSize(2000);
 const loading = document.querySelector<HTMLElement>('#loading');
 const debug = new URLSearchParams(location.search).has('debug');
+// Phones: "Tap to play" right away, while the city downloads (it hides the welcome screen once both are done).
+const gate = playGate();
 
 startGame({
   canvas: document.querySelector<HTMLCanvasElement>('#game')!,
@@ -28,12 +30,12 @@ startGame({
     playerFeature({ spawn: SPAWN }),
     mobileFeature,
   ],
-  // Phones keep it up for a "Tap to play" (mobile feature: that tap allows full screen).
   onReady: () => {
-    if (!loading?.dataset.gate) loading?.classList.add('done');
+    if (!gate) loading?.classList.add('done');
   },
 })
   .then((ctx) => {
+    gate?.(ctx);
     if (debug) Object.assign(window, { game: ctx }); // poke at it from the console
     // Offline cache for returning visitors (built site only: in dev it would serve stale files).
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {

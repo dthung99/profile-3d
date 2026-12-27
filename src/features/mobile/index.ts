@@ -8,40 +8,50 @@ function isTouchDevice(): boolean {
 }
 
 /**
- * Phones and tablets in the browser: when the city is ready, the welcome screen shows "Tap to play".
- * That tap is what browsers need to allow full screen, so it also goes full screen and sideways.
- * iPhone can't, so it explains Add to Home Screen instead (once).
+ * Phones and tablets in the browser: "Tap to play" shows on the welcome screen at once, while the
+ * city still downloads. That tap is what browsers need to allow full screen, so it also goes full
+ * screen and sideways (iPhone can't: it explains Add to Home Screen instead, once).
+ * Call at page load; it returns what to call when the game is ready (which hides the welcome screen
+ * once the player has tapped). Returns null when there is no gate (desktop, installed app).
  */
-function playGate(ctx: GameContext): void {
+export function playGate(): ((ctx: GameContext) => void) | null {
   const loading = document.querySelector<HTMLElement>('#loading');
   const card = loading?.querySelector('.ld-card');
-  if (!loading || !card) return;
+  if (!loading || !card || !isTouchDevice() || isInstalled()) return null;
   loading.dataset.gate = '1'; // main.ts leaves the welcome screen up
-  let shown = false;
-  ctx.onFrame(() => {
-    if (shown) return;
-    shown = true;
-    card.querySelector('.ld-tips')?.remove();
-    const status = card.querySelector('.ld-status');
-    const actions = document.createElement('div');
-    actions.className = 'ld-actions';
-    actions.innerHTML = `<button type="button" class="ld-play">▶ Tap to play</button>
-      <button type="button" class="ld-skip">${canFullscreen() ? 'Play in the browser instead' : 'Play'}</button>`;
-    status?.replaceWith(actions);
-    const start = (full: boolean) => {
-      loading.classList.add('done');
-      if (full && canFullscreen()) {
-        void enterFullscreen();
-        return;
-      }
-      if (full && !ctx.save.get('installTip', false)) {
-        ctx.save.set('installTip', true);
-        explainInstall(ctx);
-      } else if (innerHeight > innerWidth) ctx.hud.toast('📱 Turn your phone sideways for a bigger view', 4000);
-    };
-    actions.querySelector('.ld-play')?.addEventListener('click', () => start(true));
-    actions.querySelector('.ld-skip')?.addEventListener('click', () => start(false));
-  });
+  card.querySelector('.ld-tips')?.remove();
+  const status = card.querySelector('.ld-status');
+  const actions = document.createElement('div');
+  actions.className = 'ld-actions';
+  actions.innerHTML = `<button type="button" class="ld-play">▶ Tap to play</button>
+    <button type="button" class="ld-skip">${canFullscreen() ? 'Play in the browser instead' : 'Play'}</button>`;
+  status?.before(actions);
+
+  let game: GameContext | null = null;
+  let full: boolean | null = null; // the player's choice, once tapped
+  const start = () => {
+    if (!game || full === null) return;
+    loading.classList.add('done');
+    if (full && canFullscreen()) return;
+    if (full && !game.save.get('installTip', false)) {
+      game.save.set('installTip', true);
+      explainInstall(game);
+    } else if (innerHeight > innerWidth) game.hud.toast('📱 Turn your phone sideways for a bigger view', 4000);
+  };
+  const choose = (wantFull: boolean) => {
+    full = wantFull;
+    if (wantFull && canFullscreen()) void enterFullscreen();
+    actions.remove();
+    if (!game && status) status.textContent = 'Almost there…';
+    start();
+  };
+  actions.querySelector('.ld-play')?.addEventListener('click', () => choose(true));
+  actions.querySelector('.ld-skip')?.addEventListener('click', () => choose(false));
+  return (ctx) => {
+    game = ctx;
+    if (full === null && status) status.textContent = 'Ready!';
+    start();
+  };
 }
 
 /**
@@ -72,7 +82,6 @@ export const mobileFeature: Feature = {
     };
     if (isTouchDevice()) {
       enable();
-      if (!isInstalled()) playGate(ctx);
     } else window.addEventListener('touchstart', enable, { once: true, passive: true });
   },
 };
