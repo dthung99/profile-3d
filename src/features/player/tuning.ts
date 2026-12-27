@@ -6,7 +6,7 @@ export const PLAYER = {
 
   // Movement
   walkSpeed: 6,
-  runSpeed: 14,
+  runSpeed: 10.5,
   groundAccel: 14,
   airAccel: 3,
   turnSpeed: 12,
