@@ -168,6 +168,7 @@ export function buildStall(ctx: GameContext, at: Marker): { cheer: () => void } 
   // Shopkeeper behind the counter.
   const keeper = ctx.models.spawnSync(SHOPKEEPER_MODEL, 'shopkeeper', { parent: root, height: 1.9, clone: true });
   keeper.root.position.set(0, 0, -0.35);
+  ctx.blobShadow(keeper.root, 0.75);
   const clips = new Map<string, AnimationGroup>();
   for (const g of keeper.animations) {
     g.stop();

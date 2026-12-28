@@ -2,6 +2,7 @@ import { Engine } from '@babylonjs/core/Engines/engine';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
@@ -27,6 +28,7 @@ import { Save } from './Save.ts';
 import { Sfx } from './Sfx.ts';
 import { Hud } from './ui/Hud.ts';
 import { perfMeter } from './ui/PerfMeter.ts';
+import { BlobShadows } from './BlobShadows.ts';
 
 /** Shadow box (meters) around the camera target. */
 const SHADOW_RANGE = 40;
@@ -61,8 +63,12 @@ export interface GameContext {
   lighting: { get(): Lighting; set(l: Lighting): void };
   /** Make a mesh cast a shadow (receiving is on by default for anything you mark with receiveShadows). */
   castShadow(mesh: AbstractMesh): void;
+  /** A soft spot on the ground under a character (node at its feet), shown when real shadows are off. */
+  blobShadow(feet: TransformNode, radius: number): void;
   /** glTF model library (load once, spawn copies). */
   models: Models;
+  /** Phones and tablets: build a lighter town (fewer small decorations and townsfolk). */
+  lite: boolean;
   /** Shared values between features (keys come from src/contracts). */
   state: State;
   /** Messages between features (names come from src/contracts). */
@@ -107,6 +113,8 @@ class NearCasters {
   private lastZ = Infinity;
   private dirty = false;
   private frames = 0;
+  /** Off: real shadows are turned off, nothing to keep up to date. */
+  enabled = true;
 
   constructor(shadows: ShadowGenerator) {
     this.shadows = shadows;
@@ -119,6 +127,10 @@ class NearCasters {
 
   /** Refresh when the camera target moved a few meters, casters were added, or every ~half second (walkers). */
   update(target: Vector3): void {
+    if (!this.enabled) {
+      this.dirty = true; // refresh as soon as they're back on
+      return;
+    }
     const moved = Math.hypot(target.x - this.lastX, target.z - this.lastZ) >= 3;
     if (!this.dirty && !moved && ++this.frames < 30) return;
     this.frames = 0;
@@ -142,13 +154,13 @@ class NearCasters {
 }
 
 /**
- * Phones: a screen has 2–3 pixels per CSS pixel. Draw as sharp as the phone keeps smooth: start at
- * up to 2×, step down while it really struggles (under ~35 fps; never below 1.5×, which still looks
- * crisp), step back up when there's room.
+ * Phones: a screen has 2–3 pixels per CSS pixel. Draw at 1.5× (crisp on a small screen), step down
+ * to 1.25× only while it really struggles (under ~35 fps), back up when there's room.
  */
 function adaptResolution(engine: Engine): void {
-  const best = Math.min(devicePixelRatio || 1, 2);
-  const floor = Math.min(best, 1.5);
+  // Capped at 1.5×: sharp on a phone screen, and steady (2× made most phones step up and down).
+  const best = Math.min(devicePixelRatio || 1, 1.5);
+  const floor = Math.min(best, 1.25);
   let ratio = best;
   engine.setHardwareScalingLevel(1 / ratio);
   let slow = 0;
@@ -211,6 +223,27 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
   const sfx = new Sfx();
   const interactions = new Interactions(actions, panel, actor, save);
   const hud = new Hud(actions, panel, save, sfx);
+
+  // Real shadows: on for desktops, off for phones (their biggest cost), with spots under characters
+  // instead. A setting either way.
+  const blobs = new BlobShadows(scene);
+  const useShadows = (on: boolean) => {
+    sun.shadowEnabled = on;
+    casters.enabled = on;
+    blobs.show(!on);
+  };
+  useShadows(save.get('settings.shadows', !phone));
+  hud.setting({
+    id: 'shadows',
+    label: '🌗 Shadows (off = faster)',
+    kind: 'toggle',
+    order: 1,
+    get: () => sun.shadowEnabled,
+    set: (on) => {
+      useShadows(on);
+      save.set('settings.shadows', on);
+    },
+  });
   const fade = new Fade(actions);
   const ctx: GameContext = {
     engine,
@@ -244,6 +277,8 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
       },
     },
     castShadow: (mesh) => casters.add(mesh),
+    blobShadow: (feet, radius) => blobs.add(feet, radius),
+    lite: phone,
     models: new Models(scene, (mesh) => casters.add(mesh)),
     state: new State(),
     bus: new Bus(),

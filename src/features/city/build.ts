@@ -1,3 +1,4 @@
+import { Areas } from './areas.ts';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
@@ -425,7 +426,10 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     const z = bounds.minZ + 2 + rand() * (bounds.maxZ - bounds.minZ - 4);
     if (layout.houses.some((h) => Math.abs(h.x - x) < 6 && Math.abs(h.z - z) < 5.5)) continue; // yards
     if (Math.abs(x) < 8.5 && z < 4.5) continue; // plaza
-    b.model(CITY_MODELS.grass, 'tuft', { x, z, height: 0.35 + rand() * 0.25, yaw: rand() * 6.28, shadow: false });
+    const height = 0.35 + rand() * 0.25;
+    const yaw = rand() * 6.28;
+    if (ctx.lite && i % 2) continue; // phones: half the tufts (same spots for the rest)
+    b.model(CITY_MODELS.grass, 'tuft', { x, z, height, yaw, shadow: false });
   }
 
   // Flower patches and bush clumps on the open lawns.
@@ -468,14 +472,19 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
           const bx = p.x + (rand() - 0.5) * 1.6;
           const bz = p.z + (rand() - 0.5) * 1.6;
           const h = 0.7 + rand() * 0.5;
-          b.model(CITY_MODELS.bush, 'lawn-bush', { x: bx, z: bz, height: h, yaw: rand() * 6.28 });
+          const yaw = rand() * 6.28;
+          // Phones: two bushes a clump, not three (the rest of the town keeps its random layout).
+          const skip = ctx.lite && k === 2;
+          if (!skip) b.model(CITY_MODELS.bush, 'lawn-bush', { x: bx, z: bz, height: h, yaw });
           if (!bloom) continue;
           for (let f = 0; f < 6; f++) {
             const a = rand() * 6.28;
             const r = rand() * 0.35 * h;
+            const y = h * (0.75 + rand() * 0.2);
+            if (skip) continue;
             const dot = CreateSphere('bush-flower', { diameter: 0.12, segments: 4 }, b.scene);
             b.finish(dot, bloom, { cast: false });
-            dot.position.set(bx + Math.cos(a) * r, h * (0.75 + rand() * 0.2), bz + Math.sin(a) * r);
+            dot.position.set(bx + Math.cos(a) * r, y, bz + Math.sin(a) * r);
           }
         }
       },
@@ -499,7 +508,9 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     clouds.push(c.root);
   }
 
-  b.mergeStatic();
+  const areas = new Areas(ctx);
+  const merged = b.mergeStatic(0, undefined, areas);
   b.freezeModels(0, (n) => n === sky); // clouds drift
+  b.intoAreas(areas, merged, (n) => n === sky);
   return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables };
 }

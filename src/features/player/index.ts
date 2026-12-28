@@ -55,6 +55,7 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
           prev: snap,
           curr: snap,
         };
+        ctx.blobShadow(p.view.feet, 0.75);
         players.push(p);
         return p;
       };

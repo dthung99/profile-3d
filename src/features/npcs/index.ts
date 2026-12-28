@@ -50,6 +50,7 @@ export const npcsFeature: Feature = {
         ctx.sim.world,
         controller,
       );
+      ctx.blobShadow(npc.root, 0.4 + def.height * 0.2);
       npc.onHurt = () => ctx.sfx.play(...SOUNDS.hit);
       npc.onDeath = () => {
         ctx.sfx.play(...SOUNDS.die);
@@ -86,6 +87,8 @@ export const npcsFeature: Feature = {
             : street.slice(def.brain === 'townsfolk' ? 0 : 1);
       if (!pool.length) continue;
       for (let i = 0; i < def.cap; i++) {
+        // Phones: two townsfolk instead of three.
+        if (def.brain === 'townsfolk' && ctx.lite && town >= 2) break;
         const k = def.brain === 'townsfolk' ? town++ : i;
         spawn(def, pool[k % pool.length]!);
       }

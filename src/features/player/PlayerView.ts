@@ -103,6 +103,10 @@ export class PlayerView {
   /** Interpolated position, at the capsule center. Camera follows this. */
   readonly root: TransformNode;
   private readonly pose: TransformNode;
+  /** At the character's feet (for a ground spot). */
+  get feet(): TransformNode {
+    return this.pose;
+  }
   private readonly clips = new Map<string, AnimationGroup>();
   private readonly mats: StandardMaterial[] = [];
   private current: AnimationGroup | null = null;

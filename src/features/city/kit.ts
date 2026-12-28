@@ -7,6 +7,7 @@ import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
+import { areaOf, type Areas } from './areas.ts';
 import { RAPIER, type GameContext, type Models, type SpawnOptions, type Spawned } from '../../engine/index.ts';
 
 /**
@@ -195,15 +196,21 @@ export class Builder {
    * Bake meshes made since `since` into one mesh per material: hundreds of boxes → a few draw calls.
    * Leaves alone camera occluders, anything with children, and whatever `keep` says (moving or fading parts).
    */
-  mergeStatic(since = 0, keep: (m: Mesh) => boolean = () => false): void {
-    const groups = new Map<number, Mesh[]>();
+  mergeStatic(since = 0, keep: (m: Mesh) => boolean = () => false, areas?: Areas): Mesh[] {
+    const out: Mesh[] = [];
+    const groups = new Map<string, Mesh[]>();
     for (const m of this.made.slice(since)) {
       if (m.isDisposed() || !m.material) continue;
       if (this.occluders.has(m) || m.getChildren().length || keep(m)) {
         this.owner.get(m)?.nodes.push(m); // not merged: hide it whole
         continue;
       }
-      const id = m.material.uniqueId;
+      // With areas: one mesh per material per area, so far areas can switch off.
+      let id = `${m.material.uniqueId}`;
+      if (areas) {
+        const c = m.getBoundingInfo().boundingBox.centerWorld;
+        id += `@${areaOf(c.x, c.z)}`;
+      }
       let g = groups.get(id);
       if (!g) groups.set(id, (g = []));
       g.push(m);
@@ -230,6 +237,21 @@ export class Builder {
       merged.receiveShadows = true;
       merged.freezeWorldMatrix();
       if (cast) this.ctx.castShadow(merged);
+      out.push(merged);
+    }
+    return out;
+  }
+
+  /**
+   * Hang the static town into areas (see Areas): merged meshes, frozen models, and what's left
+   * unmerged. Skips anything with a parent and whatever `moving` says moves.
+   */
+  intoAreas(areas: Areas, merged: Mesh[], moving: (n: TransformNode) => boolean): void {
+    const all: TransformNode[] = [...merged, ...this.placed, ...this.made];
+    for (const n of new Set(all)) {
+      if (n.isDisposed() || n.parent || moving(n) || this.occluders.has(n as Mesh)) continue;
+      if (this.spinners.includes(n as Mesh)) continue;
+      areas.add(n);
     }
   }
 

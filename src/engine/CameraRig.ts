@@ -58,6 +58,9 @@ export class CameraRig {
     this.camera = new ArcRotateCamera('camera', -Math.PI / 2, 1.1, START_ZOOM, Vector3.Zero(), scene);
     this.desiredRadius = this.lastRadius = START_ZOOM;
     const c = this.camera;
+    // Draw nothing past the fog's end (scene.fogEnd = 190): it's fully hidden by then, so a bigger map
+    // costs nothing for what's out there.
+    c.maxZ = 200;
     c.attachControl(canvas, true);
     c.inputs.removeByType('ArcRotateCameraKeyboardMoveInput'); // arrows move the character, not the camera
     c.lowerRadiusLimit = 0.5; // the user minimum (MIN_ZOOM) is applied in update(); lower is for walls
