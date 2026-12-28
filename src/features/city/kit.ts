@@ -56,6 +56,8 @@ export class Builder {
   readonly models: Models;
   /** Every mesh made through finish(), for mergeStatic. */
   private readonly made: Mesh[] = [];
+  /** Every model placed through model(), for freezeModels. */
+  private readonly placed: TransformNode[] = [];
   private readonly casters = new WeakSet<Mesh>();
   private readonly occluders = new WeakSet<Mesh>();
   /** Every smashable built here (see smashable()). */
@@ -109,6 +111,7 @@ export class Builder {
   /** A copy of a loaded glTF model (see Models.load). */
   model(path: string, name: string, opts: SpawnOptions = {}): Spawned {
     const spawned = this.models.spawnSync(path, name, opts);
+    this.placed.push(spawned.root);
     const g = this.group;
     if (g) {
       g.nodes.push(spawned.root);
@@ -167,6 +170,25 @@ export class Builder {
   /** Bookmark for mergeStatic: meshes made after this point. */
   mark(): number {
     return this.made.length;
+  }
+
+  /** Bookmark for freezeModels: models placed after this point. */
+  modelMark(): number {
+    return this.placed.length;
+  }
+
+  /**
+   * Models placed since `since` never move: stop recomputing their position every frame (a big
+   * per-frame cost with ~1000 tufts, bushes, lamps and furniture). Skips what `moving` says moves.
+   * Something that moves later must thaw first (see thaw).
+   */
+  freezeModels(since = 0, moving: (n: TransformNode) => boolean = () => false): void {
+    for (const root of this.placed.slice(since)) {
+      if (root.isDisposed()) continue;
+      let skip = false;
+      for (let n: TransformNode | null = root; n && !skip; n = n.parent as TransformNode | null) skip = moving(n);
+      if (!skip) freezeTree(root, true);
+    }
   }
 
   /**
@@ -229,6 +251,13 @@ export class Builder {
     const c = this.world.createCollider(
       RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(x, height / 2, z),
     );
+    this.capture?.push(c);
+    return c;
+  }
+
+  /** Static flat disc centered at (x, y, z): a platform, e.g. a tree crown to stand on. */
+  discCollider(x: number, y: number, z: number, radius: number, thickness: number): Collider {
+    const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(thickness / 2, radius).setTranslation(x, y, z));
     this.capture?.push(c);
     return c;
   }
@@ -329,4 +358,13 @@ export function shade(hex: string, k: number): string {
       .toString(16)
       .padStart(2, '0');
   return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+}
+
+/** Freeze (or thaw, to move it again) a node and everything under it, parents first. */
+export function freezeTree(root: TransformNode, on: boolean): void {
+  for (const n of [root, ...root.getDescendants(false)] as TransformNode[]) {
+    if (!('freezeWorldMatrix' in n)) continue;
+    if (on) n.freezeWorldMatrix();
+    else n.unfreezeWorldMatrix();
+  }
 }

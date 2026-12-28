@@ -1,5 +1,6 @@
 import type { Collider, World } from '@dimforge/rapier3d';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
@@ -37,6 +38,39 @@ function mergeByMaterial(parts: Mesh[], root: TransformNode): Mesh[] {
   return out;
 }
 
+/**
+ * One hidden copy of each prop type's look; every prop of that type is drawn as instances of it,
+ * so 76 fences cost a couple of draw calls instead of 150. New prop types get this for free.
+ */
+export class PropShapes {
+  private readonly sources = new Map<PropDef, Mesh[]>();
+  private readonly scene: Scene;
+  private readonly mats: Materials;
+  /** Registers a mesh as a shadow caster (and receiver). */
+  readonly shade: (m: AbstractMesh) => void;
+
+  constructor(scene: Scene, mats: Materials, shade: (m: AbstractMesh) => void) {
+    this.scene = scene;
+    this.mats = mats;
+    this.shade = shade;
+  }
+
+  /** The hidden source meshes of a prop type (built once). */
+  of(def: PropDef): Mesh[] {
+    let src = this.sources.get(def);
+    if (!src) {
+      const holder = new TransformNode('prop-shapes', this.scene);
+      src = mergeByMaterial(def.build(holder, this.mats), holder);
+      for (const m of src) {
+        m.isVisible = false; // instances still draw
+        m.receiveShadows = true;
+      }
+      this.sources.set(def, src);
+    }
+    return src;
+  }
+}
+
 /** A breakable object: a Hittable with HP, a static collider and a small state machine. */
 export class Prop implements Hittable {
   readonly id: string;
@@ -51,14 +85,19 @@ export class Prop implements Hittable {
   private readonly center: Vec3;
   private readonly collider: Collider;
   private readonly root: TransformNode;
-  private readonly meshes: Mesh[];
+  /** Normal look: instances of the shared shape (cheap, but they can't flash or fade alone). */
+  private readonly shared: AbstractMesh[];
+  /** Its own copy, made the first time it flashes or rebuilds; shown only while it does. */
+  private own: Mesh[] | null = null;
+  private solo = false;
+  private readonly shapes: PropShapes;
   private timer = 0;
   private flash = 0;
   private wobble = 0;
   private wobbleDirX = 0;
   private wobbleDirZ = 0;
 
-  constructor(id: string, def: PropDef, pos: Vec3, yaw: number, world: World, scene: Scene, mats: Materials) {
+  constructor(id: string, def: PropDef, pos: Vec3, yaw: number, world: World, scene: Scene, shapes: PropShapes) {
     this.id = id;
     this.def = def;
     this.hp = def.hp;
@@ -75,18 +114,37 @@ export class Prop implements Hittable {
         .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }),
     );
 
+    this.shapes = shapes;
     this.root = new TransformNode(id, scene);
-    // Build at the origin and bake parts that share a material into one mesh (fewer draw calls),
-    // then move the whole thing into place.
-    this.meshes = mergeByMaterial(def.build(this.root, mats), this.root);
+    this.shared = shapes.of(def).map((src) => {
+      const inst = src.createInstance(`${id}-${src.name}`);
+      inst.parent = this.root;
+      inst.position.copyFrom(src.position); // unmerged single parts keep their offset
+      inst.rotation.copyFrom(src.rotation);
+      inst.scaling.copyFrom(src.scaling);
+      inst.isPickable = false;
+      shapes.shade(inst);
+      return inst;
+    });
     this.root.position.set(pos.x, pos.y, pos.z);
     this.root.rotation.y = yaw;
-    for (const m of this.meshes) m.overlayColor = FLASH;
   }
 
-  /** All meshes, e.g. to register shadows. */
-  get parts(): readonly Mesh[] {
-    return this.meshes;
+  /** Switch between the shared look and its own copy (needed for flash, ghost and fade). */
+  private useOwn(on: boolean): void {
+    if (on === this.solo) return;
+    this.solo = on;
+    if (on && !this.own) {
+      this.own = this.shapes.of(this.def).map((src) => {
+        const m = src.clone(`${this.id}-own`, this.root, true)!;
+        m.isVisible = true;
+        m.overlayColor = FLASH;
+        this.shapes.shade(m);
+        return m;
+      });
+    }
+    for (const m of this.own ?? []) m.setEnabled(on);
+    for (const m of this.shared) m.setEnabled(!on);
   }
 
   // ---- Hittable ----
@@ -126,6 +184,7 @@ export class Prop implements Hittable {
   // ---- Look (every frame) ----
   render(): void {
     if (this.state === 'broken' || this.state === 'gone') return;
+    this.useOwn(this.state === 'restoring' || this.flash > 0);
     const r = this.root;
     if (this.state === 'restoring') {
       const t = this.def.kind === 'recover' ? this.timer / REPAIR_TIME : this.timer / POP_TIME;
@@ -133,7 +192,7 @@ export class Prop implements Hittable {
         // Ghost rebuild: grows up from the ground, glowing.
         r.scaling.set(1, Math.max(0.02, t), 1);
         this.overlay(GHOST, 0.6 * (1 - t) + 0.2);
-        for (const m of this.meshes) m.visibility = 0.35 + 0.65 * t;
+        for (const m of this.own ?? []) m.visibility = 0.35 + 0.65 * t;
       } else {
         // Pop in with a little overshoot.
         const k = t < 1 ? 1 + Math.sin(t * Math.PI) * 0.25 : 1;
@@ -152,7 +211,7 @@ export class Prop implements Hittable {
   }
 
   private overlay(color: Color3, alpha: number): void {
-    for (const m of this.meshes) {
+    for (const m of this.own ?? []) {
       m.renderOverlay = alpha > 0;
       m.overlayColor = color;
       m.overlayAlpha = alpha;
@@ -183,7 +242,7 @@ export class Prop implements Hittable {
   private finishRestore(): void {
     this.state = 'intact';
     this.hp = this.def.hp;
-    for (const m of this.meshes) m.visibility = 1;
+    for (const m of this.own ?? []) m.visibility = 1;
     this.root.scaling.set(1, 1, 1);
     this.flash = FLASH_TIME * 2; // sparkle when done
   }

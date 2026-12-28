@@ -10,8 +10,8 @@ import type { Scene } from '@babylonjs/core/scene';
 
 /** Closest the user can zoom; walls can push the camera closer. */
 const MIN_ZOOM = 3;
-/** Camera distance when the page opens. */
-const START_ZOOM = 14;
+/** Camera distance when the page opens (and for Reset view). Closer on phones: small screen, tiny hero. */
+const START_ZOOM = matchMedia('(pointer: coarse)').matches ? 10 : 14;
 
 /** How far the camera sits, how far the user may zoom out, and its tilt (0 = top down). */
 export interface CameraView {

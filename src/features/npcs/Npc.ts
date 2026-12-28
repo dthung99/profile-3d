@@ -95,6 +95,8 @@ export class Npc implements Hittable {
   private readonly clips = new Map<string, AnimationGroup>();
   private readonly meshes: AbstractMesh[];
   private current: AnimationGroup | null = null;
+  /** In the camera's view (last frame). Off screen: hidden, animation paused, so it costs nothing. */
+  private onScreen = true;
   /** Friendly marker over townsfolk heads (can't be attacked). */
   private marker: AbstractMesh | null = null;
 
@@ -390,14 +392,37 @@ export class Npc implements Hittable {
       if (color) m.overlayColor = color;
     }
     if (this.state === 'dead' && this.t > 2.5) this.root.position.y -= (this.t - 2.5) * 0.8;
+    this.cull(p.x, p.y, p.z);
+  }
+
+  /** Skip the look (bones, animation) while out of the camera's view; the body keeps moving. */
+  private cull(x: number, y: number, z: number): void {
+    if (!this.active) return;
+    const planes = this.root.getScene().frustumPlanes;
+    // A generous sphere, so its shadow and anything half in view still count.
+    const r = this.def.height + 1.5;
+    const seen =
+      !planes?.length || planes.every((pl) => pl.normal.x * x + pl.normal.y * y + pl.normal.z * z + pl.d > -r);
+    if (seen !== this.onScreen) {
+      this.onScreen = seen;
+      this.root.setEnabled(seen);
+    }
+    const g = this.current;
+    if (!g) return;
+    if (!seen && g.isPlaying) g.pause();
+    else if (seen && g.isStarted && !g.isPlaying) g.play();
   }
 
   setActive(on: boolean): void {
     if (on === this.active) return;
     this.active = on;
+    this.onScreen = true;
     this.root.setEnabled(on);
     this.collider.setEnabled(on);
-    if (this.current) this.current.speedRatio = on ? 1 : 0;
+    // Pause (not just slow to 0, which still computes every bone every frame).
+    if (this.current) this.current.speedRatio = 1;
+    if (!on && this.current?.isPlaying) this.current.pause();
+    else if (on && this.current?.isStarted && !this.current.isPlaying) this.current.play();
   }
 
   private play(clip: string, loop: boolean, speed = 1): void {

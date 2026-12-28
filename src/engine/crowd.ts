@@ -8,6 +8,8 @@ import type { Vec3 } from './hits.ts';
 const CHARACTER_BIT = 0x0002;
 /** Put on a character's collider. */
 export const CHARACTER_GROUPS = ((CHARACTER_BIT << 16) | 0xffff) >>> 0;
+/** For ray casts that should only see characters (standing on someone's head). */
+export const CHARACTERS_ONLY = ((0xffff << 16) | CHARACTER_BIT) >>> 0;
 /** Pass to computeColliderMovement as filterGroups: hits everything but characters. */
 export const MOVE_FILTER = ((0xffff << 16) | (0xffff & ~CHARACTER_BIT)) >>> 0; // unsigned for Rapier
 
@@ -46,6 +48,22 @@ export class Crowd {
 
   remove(id: string): void {
     this.members.delete(id);
+  }
+
+  /** The solid member nearest (x, z) on the ground plane, other than `except`. */
+  nearest(x: number, z: number, except: string): CrowdMember | null {
+    let best: CrowdMember | null = null;
+    let bd = Infinity;
+    for (const m of this.members.values()) {
+      if (m.id === except || !m.solid()) continue;
+      const p = m.position();
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) {
+        bd = d;
+        best = m;
+      }
+    }
+    return best;
   }
 
   step(): void {

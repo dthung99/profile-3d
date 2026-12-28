@@ -123,7 +123,10 @@ export class Hud {
   }
 
   /** A small closable card (top center). Returns a function that closes it. */
-  popup(html: string, opts: { onClose?: () => void; className?: string } = {}): () => void {
+  popup(
+    html: string,
+    opts: { onClose?: () => void; className?: string; /** ms, then it closes itself */ autoClose?: number } = {},
+  ): () => void {
     const el = document.createElement('div');
     el.className = `hud-popup ${opts.className ?? ''}`;
     el.innerHTML = `<button class="hud-popup-x" type="button" aria-label="Close">×</button>${html}`;
@@ -136,6 +139,14 @@ export class Hud {
       opts.onClose?.();
     };
     el.querySelector('.hud-popup-x')!.addEventListener('click', close);
+    if (opts.autoClose) {
+      // A thin bar that runs down until it closes itself.
+      const bar = document.createElement('i');
+      bar.className = 'hud-popup-timer';
+      bar.style.animationDuration = `${opts.autoClose}ms`;
+      el.appendChild(bar);
+      setTimeout(close, opts.autoClose);
+    }
     document.body.appendChild(el);
     return close;
   }

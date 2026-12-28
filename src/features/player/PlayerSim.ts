@@ -2,6 +2,7 @@ import type { Collider, KinematicCharacterController, RigidBody } from '@dimforg
 import {
   CHARACTER_GROUPS,
   MOVE_FILTER,
+  CHARACTERS_ONLY,
   RAPIER,
   damp,
   turnTowards,
@@ -55,6 +56,15 @@ const FREE_STATES: ReadonlySet<PlayerState> = new Set(['idle', 'walk', 'run', 'a
 /**
  * The character's physics + action state machine. Pure simulation, no rendering.
  */
+/** Ray offsets (m) from your center for finding a head below you: center plus a small ring. */
+const HEAD_RAYS: [number, number][] = [
+  [0, 0],
+  [0.22, 0],
+  [-0.22, 0],
+  [0, 0.22],
+  [0, -0.22],
+];
+
 export class PlayerSim implements Hittable {
   readonly id: string;
   readonly radius = P.radius;
@@ -650,12 +660,54 @@ export class PlayerSim implements Hittable {
     if (!this.grounded && this.vy > 0 && m.y < this.vy * dt * 0.5) this.vy = 0; // bonked a ceiling
 
     const p = this.body.translation();
+    // Moves pass through characters (the Crowd slides them apart), but you can land on one's head.
+    if (!this.grounded && this.vy <= 0) this.standOnHead(p, m, dt);
     const next = { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z };
     if (next.y < P.fallResetY) {
       Object.assign(next, this.spawn);
       this.vx = this.vy = this.vz = 0;
     }
     this.body.setNextKinematicTranslation(next);
+  }
+
+  /** Falling onto another character: stand on its head and ride along while it walks. */
+  private standOnHead(p: Vec3, m: { x: number; y: number; z: number }, dt: number): void {
+    const half = P.halfHeight + P.radius;
+    let top = -Infinity;
+    let hitX = 0;
+    let hitZ = 0;
+    for (const [ox, oz] of HEAD_RAYS) {
+      const x = p.x + m.x + ox;
+      const z = p.z + m.z + oz;
+      const hit = this.sim.world.castRay(
+        new RAPIER.Ray({ x, y: p.y, z }, { x: 0, y: -1, z: 0 }),
+        half + 0.6,
+        true,
+        RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+        CHARACTERS_ONLY,
+        this.collider,
+        undefined,
+        (c) => c.collisionGroups() === CHARACTER_GROUPS, // only characters, not default-group scenery
+      );
+      if (hit && p.y - hit.timeOfImpact > top) {
+        top = p.y - hit.timeOfImpact;
+        hitX = x;
+        hitZ = z;
+      }
+    }
+    const standY = top + half + 0.02;
+    if (p.y + m.y > standY + 0.02) return; // still above it
+    m.y = standY - p.y;
+    this.vy = 0;
+    this.grounded = true;
+    this.airJumps = 0;
+    this.airDashes = 0;
+    const under = this.sim.crowd.nearest(hitX, hitZ, this.id);
+    if (under) {
+      const v = under.velocity();
+      m.x += v.x * dt;
+      m.z += v.z * dt;
+    }
   }
 
   /** Height to stand at over (x, z): the ground top + half the capsule, or null over the void. */

@@ -5,9 +5,10 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext, HitInfo, Hittable, Vec3 } from '../../engine/index.ts';
 import '../../contracts/game.ts';
-import type { Smashable } from './kit.ts';
+import { freezeTree, type Smashable } from './kit.ts';
 
 /** Seconds before a smashed thing grows back (only once you're not next to it). */
 const RESPAWN = 60;
@@ -67,6 +68,8 @@ class SceneryTarget implements Hittable {
   private wobble = 0;
   private wobbleX = 0;
   private wobbleZ = 0;
+  /** Frozen (static) models unfrozen while they rock; frozen again once still. */
+  private readonly thawed = new Set<TransformNode>();
   /** Set by the manager: starts the per-frame rocking. */
   onWobble: () => void = () => {};
 
@@ -128,12 +131,20 @@ class SceneryTarget implements Hittable {
     const az = -this.wobbleX;
     for (const n of s.nodes) {
       if (n instanceof AbstractMesh) continue; // small loose parts (LEDs): leave them
+      if (angle && n.isWorldMatrixFrozen && !this.thawed.has(n)) {
+        freezeTree(n, false);
+        this.thawed.add(n);
+      }
       const yaw = n.rotation.y;
       const c = Math.cos(-yaw);
       const sn = Math.sin(-yaw);
       // The hit axis in the model's own (yawed) frame.
       n.rotation.x = (ax * c - az * sn) * angle;
       n.rotation.z = (ax * sn + az * c) * angle;
+    }
+    if (!angle) {
+      for (const n of this.thawed) freezeTree(n, true);
+      this.thawed.clear();
     }
     const base = { x: s.x, y: s.y - s.halfHeight, z: s.z };
     for (const r of s.ranges) tiltRange(r.mesh, r.start, r.count, base, ax, az, angle);

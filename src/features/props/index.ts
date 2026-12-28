@@ -2,7 +2,7 @@ import type { Feature } from '../../engine/index.ts';
 import '../../contracts/game.ts';
 import { Debris } from './Debris.ts';
 import { Materials, PROP_DEFS } from './defs.ts';
-import { Prop } from './Prop.ts';
+import { Prop, PropShapes } from './Prop.ts';
 
 export { PROP_DEFS, type BreakKind, type PropDef } from './defs.ts';
 
@@ -14,6 +14,10 @@ export const propsFeature: Feature = {
   name: 'props',
   setup(ctx) {
     const mats = new Materials(ctx.scene);
+    const shapes = new PropShapes(ctx.scene, mats, (m) => {
+      ctx.castShadow(m);
+      m.receiveShadows = true;
+    });
     const debris = new Debris(ctx.scene);
     const props: Prop[] = [];
 
@@ -24,11 +28,7 @@ export const propsFeature: Feature = {
         console.warn(`props: unknown prop type "${type}"`);
         continue;
       }
-      const prop = new Prop(`prop-${type}-${i}`, def, m.position, m.yaw, ctx.sim.world, ctx.scene, mats);
-      for (const part of prop.parts) {
-        ctx.castShadow(part);
-        part.receiveShadows = true;
-      }
+      const prop = new Prop(`prop-${type}-${i}`, def, m.position, m.yaw, ctx.sim.world, ctx.scene, shapes);
       ctx.sim.hits.add(prop);
       props.push(prop);
     }

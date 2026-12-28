@@ -26,6 +26,7 @@ import { Bus, State } from './State.ts';
 import { Save } from './Save.ts';
 import { Sfx } from './Sfx.ts';
 import { Hud } from './ui/Hud.ts';
+import { perfMeter } from './ui/PerfMeter.ts';
 
 /** Shadow box (meters) around the camera target. */
 const SHADOW_RANGE = 40;
@@ -94,14 +95,87 @@ export interface GameOptions {
   features: Feature[];
 }
 
+/**
+ * Shadow casters, but only the ones near the camera get drawn into the shadow map: shadows only
+ * show within SHADOW_RANGE of what the camera looks at, so the rest (far streets, house interiors)
+ * would be drawn for nothing. Anything registered later is handled the same way.
+ */
+class NearCasters {
+  private readonly all: AbstractMesh[] = [];
+  private readonly shadows: ShadowGenerator;
+  private lastX = Infinity;
+  private lastZ = Infinity;
+  private dirty = false;
+  private frames = 0;
+
+  constructor(shadows: ShadowGenerator) {
+    this.shadows = shadows;
+  }
+
+  add(mesh: AbstractMesh): void {
+    this.all.push(mesh);
+    this.dirty = true;
+  }
+
+  /** Refresh when the camera target moved a few meters, casters were added, or every ~half second (walkers). */
+  update(target: Vector3): void {
+    const moved = Math.hypot(target.x - this.lastX, target.z - this.lastZ) >= 3;
+    if (!this.dirty && !moved && ++this.frames < 30) return;
+    this.frames = 0;
+    this.dirty = false;
+    this.lastX = target.x;
+    this.lastZ = target.z;
+    // Corner of the shadow box, plus slack for the slanted sun and the 3 m before the next refresh.
+    const reach = (SHADOW_RANGE / 2) * Math.SQRT2 + 8;
+    const list = this.shadows.getShadowMap()?.renderList;
+    if (!list) return;
+    list.length = 0;
+    let keep = 0;
+    for (const m of this.all) {
+      if (m.isDisposed()) continue;
+      this.all[keep++] = m;
+      const b = m.getBoundingInfo().boundingSphere;
+      if (Math.hypot(b.centerWorld.x - target.x, b.centerWorld.z - target.z) - b.radiusWorld < reach) list.push(m);
+    }
+    this.all.length = keep;
+  }
+}
+
+/**
+ * Phones: a screen has 2–3 pixels per CSS pixel. Draw as sharp as the phone keeps smooth: start at
+ * up to 2×, step down while it really struggles (under ~35 fps; never below 1.5×, which still looks
+ * crisp), step back up when there's room.
+ */
+function adaptResolution(engine: Engine): void {
+  const best = Math.min(devicePixelRatio || 1, 2);
+  const floor = Math.min(best, 1.5);
+  let ratio = best;
+  engine.setHardwareScalingLevel(1 / ratio);
+  let slow = 0;
+  let fast = 0;
+  setInterval(() => {
+    if (document.hidden) return;
+    const fps = engine.getFps();
+    slow = fps < 35 ? slow + 1 : 0;
+    fast = fps > 55 ? fast + 1 : 0;
+    let next = ratio;
+    if (slow >= 2)
+      next = Math.max(floor, ratio - 0.25); // slow for 2 s: fewer pixels
+    else if (fast >= 8) next = Math.min(best, ratio + 0.25); // smooth for 8 s: try sharper
+    if (next === ratio) return;
+    ratio = next;
+    slow = fast = 0;
+    engine.setHardwareScalingLevel(1 / ratio);
+  }, 1000);
+}
+
 /** Boots Babylon + physics, sets up features, runs the loop. */
 export async function startGame(opts: GameOptions): Promise<GameContext> {
   await initPhysics();
 
+  const phone = matchMedia('(pointer: coarse)').matches;
   const engine = new Engine(opts.canvas, true);
-  // Phones have 2–3 screen pixels per CSS pixel: draw at that sharpness (capped at 2 to keep it fast),
-  // or the game looks blurry. Desktops stay at 1, where the frame rate matters more.
-  if (matchMedia('(pointer: coarse)').matches) engine.setHardwareScalingLevel(1 / Math.min(devicePixelRatio || 1, 2));
+  if (phone) adaptResolution(engine);
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.6, 0.8, 0.95, 1);
   // Soft distance fog in the sky color: depth without hard edges where the ground ends.
@@ -122,8 +196,11 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
   sun.shadowMaxZ = 120;
   const shadows = new ShadowGenerator(2048, sun);
   shadows.usePercentageCloserFiltering = true;
+  if (phone) shadows.filteringQuality = ShadowGenerator.QUALITY_LOW;
   shadows.bias = 0.002;
   shadows.normalBias = 0.02;
+
+  const casters = new NearCasters(shadows);
 
   const tickListeners: (() => void)[] = [];
   const frameListeners: ((alpha: number, dt: number) => void)[] = [];
@@ -166,8 +243,8 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
         sun.intensity = l.sun;
       },
     },
-    castShadow: (mesh) => shadows.addShadowCaster(mesh, false),
-    models: new Models(scene, (mesh) => shadows.addShadowCaster(mesh, false)),
+    castShadow: (mesh) => casters.add(mesh),
+    models: new Models(scene, (mesh) => casters.add(mesh)),
     state: new State(),
     bus: new Bus(),
     save,
@@ -197,11 +274,19 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
     // Keep the shadow box centered on what the camera looks at.
     const t = ctx.camera.camera.target;
     sun.position.copyFrom(t).subtractInPlace(sun.direction.scale(60));
+    casters.update(t);
     ctx.debug.set('fps', `fps ${engine.getFps().toFixed(0)}`);
     ctx.debug.render();
   });
+  if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) perfMeter(engine, scene);
   scene.onAfterRenderObservable.addOnce(() => opts.onReady?.());
   engine.runRenderLoop(() => scene.render());
-  window.addEventListener('resize', () => engine.resize());
+  // Follow the canvas's real size. A window "resize" alone can fire before a phone finishes rotating or
+  // going full screen, leaving the picture stretched; watching the canvas catches the final size.
+  const resize = () => engine.resize();
+  window.addEventListener('resize', resize);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(opts.canvas);
+  document.addEventListener('fullscreenchange', () => setTimeout(resize, 300));
+  screen.orientation?.addEventListener?.('change', () => setTimeout(resize, 300));
   return ctx;
 }

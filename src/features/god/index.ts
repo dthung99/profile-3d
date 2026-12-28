@@ -113,6 +113,7 @@ export const godFeature: Feature = {
           `<div class="intro-ghost">👻</div><div><b>Psst…</b> press <kbd>K</kbd> to become a god.<small>Fly anywhere and open everything with one click.</small></div>`,
           {
             className: 'intro',
+            autoClose: 9000,
             onClose: () => {
               closeIntro = null;
               ctx.save.set('intro.seen', true);

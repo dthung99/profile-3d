@@ -1557,6 +1557,7 @@ export function buildInterior(
   const room = new Room(b, lot.id, ox, oz, slot * 7919, glow);
   const leds: Mesh[] = [];
   const since = b.mark();
+  const sinceModels = b.modelMark();
 
   const world = (x: number, z: number) => ({ x: ox + x, z: oz + z });
   let icon: string;
@@ -1604,6 +1605,7 @@ export function buildInterior(
     }
     return false;
   });
+  b.freezeModels(sinceModels, (n) => moving.includes(n));
 
   const props = [
     { tag: 'prop.crate', ...world(-7.8, -5.6), yaw: 0.2 },

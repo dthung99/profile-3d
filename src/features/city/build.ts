@@ -212,6 +212,9 @@ function buildRoundTree(
       ball.rotation.set(rand(), rand() * 6.28, rand());
     }
     b.cylinderCollider(x, z, 2 * s, 0.18 * s);
+    // The top of the crown is a platform: land on it from a high jump (or someone's head). It sits
+    // high in the leaves, above head height, so walking under the tree is unchanged.
+    b.discCollider(x, y + 3.15 * s, z, 0.85 * s, 0.3 * s);
   });
 }
 
@@ -497,5 +500,6 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
   }
 
   b.mergeStatic();
+  b.freezeModels(0, (n) => n === sky); // clouds drift
   return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables };
 }

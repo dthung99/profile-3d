@@ -19,6 +19,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
+import type { Skeleton } from '@babylonjs/core/Bones/skeleton';
 
 // Babylon fetches the meshopt decoder from its CDN by default; use the bundled one instead
 // (it looks for a global MeshoptDecoder after "loading" the script, so give it an empty one).
@@ -96,6 +97,7 @@ export class Models {
           if (m.material) m.material = this.flat(m.material);
           m.receiveShadows = true; // instances use their source's setting
         }
+        shareSkeletons(container);
         // Measure once, at the origin.
         const probe = container.instantiateModelsToScene(undefined, false, { doNotInstantiate: true });
         const root = probe.rootNodes[0] as TransformNode;
@@ -173,5 +175,46 @@ export class Models {
     m.backFaceCulling = src.backFaceCulling;
     this.mats.set(src, m);
     return m;
+  }
+}
+
+/**
+ * Characters come as several skinned parts (body, head, arms…), each with its own copy of the same
+ * skeleton: every copy would be computed every frame. Give them all the first part's skeleton.
+ * The copies differ only by a fixed offset (in their bind matrices), baked into each part's vertices.
+ */
+function shareSkeletons(container: AssetContainer): void {
+  const groups = new Map<string, Mesh[]>();
+  for (const m of container.meshes) {
+    const k = m.skeleton;
+    if (!(m instanceof Mesh) || !k || !k.bones.length) continue;
+    const key = k.bones.map((b) => b.getTransformNode()?.uniqueId ?? -1).join(',');
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  const drop = new Set<Skeleton>();
+  for (const parts of groups.values()) {
+    const main = parts[0]!.skeleton!;
+    const inv0 = main.bones[0]!.getAbsoluteInverseBindMatrix().clone().invert();
+    for (const m of parts.slice(1)) {
+      const k = m.skeleton!;
+      if (k === main || k.bones.length !== main.bones.length) continue;
+      if ((m.geometry?.meshes.length ?? 0) > 1) continue; // shared geometry: can't bake for one
+      // Offset D with: inverse bind (this part) = D × inverse bind (main), the same for every bone.
+      const d = k.bones[0]!.getAbsoluteInverseBindMatrix().multiply(inv0);
+      const fits = k.bones.every((b, i) => {
+        const want = d.multiply(main.bones[i]!.getAbsoluteInverseBindMatrix()).m;
+        const got = b.getAbsoluteInverseBindMatrix().m;
+        return want.every((v, j) => Math.abs(v - got[j]!) < 1e-4);
+      });
+      if (!fits) continue;
+      m.bakeTransformIntoVertices(d);
+      m.skeleton = main;
+      drop.add(k);
+    }
+  }
+  for (const k of drop) {
+    if (container.meshes.some((m) => m.skeleton === k)) continue;
+    container.skeletons.splice(container.skeletons.indexOf(k), 1);
+    k.dispose();
   }
 }
