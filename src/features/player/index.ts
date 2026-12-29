@@ -81,6 +81,9 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         me.sim.revive({ x, y: groundY(x, z), z }, yaw);
         me.prev = me.curr = me.sim.snapshot();
       });
+      ctx.bus.on('player.checkpoint', (at) => {
+        me.sim.checkpoint = { ...at };
+      });
       ctx.bus.on('player.impulse', ({ x, y, z, hold }) => me.sim.impulse(x, y, z, hold));
       /** Standing height at (x, z), 1 m if there is no ground. */
       const groundY = (x: number, z: number) => me.sim.groundAt(x, z) ?? 1;
@@ -96,6 +99,10 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       ctx.sim.addSystem((dt) => {
         for (const p of players) p.sim.step(p.input(), dt);
         const s = me.sim;
+        if (s.fellBack) {
+          s.fellBack = false;
+          ctx.bus.emit('player.fell', { ...s.checkpoint });
+        }
         if (s.swingFired) {
           s.swingFired = false;
           const pos = s.position();

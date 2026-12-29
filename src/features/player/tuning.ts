@@ -16,7 +16,7 @@ export const PLAYER = {
   jumpCutMul: 2.2, // let go of jump early = a short hop
   maxFall: 30, // terminal fall speed (m/s)
   floatGravity: 25, // gravity while wings / jetpack / cape are active (items tuned for it)
-  fallResetY: -20,
+  fallResetY: -4, // below the sea (y ≈ -0.6): you fell in
 
   // Dash (Z): short burst in the move direction (or facing). One air dash per jump.
   dash: {

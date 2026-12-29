@@ -6,6 +6,7 @@ import { propsFeature } from './features/props/index.ts';
 import { gearFeature } from './features/gear/index.ts';
 import { godFeature } from './features/god/index.ts';
 import { npcsFeature } from './features/npcs/index.ts';
+import { creaturesFeature } from './features/creatures/index.ts';
 import { fxFeature } from './features/fx/index.ts';
 import { mobileFeature, playGate } from './features/mobile/index.ts';
 
@@ -26,6 +27,7 @@ startGame({
     propsFeature,
     gearFeature,
     npcsFeature,
+    creaturesFeature,
     godFeature,
     playerFeature({ spawn: SPAWN }),
     mobileFeature,

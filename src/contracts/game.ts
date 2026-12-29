@@ -73,6 +73,23 @@ export interface Zone {
 
 export type GameMode = 'play' | 'dead' | 'god';
 
+/** The worlds' enemies: how they act (kind) and look (skin, the world's element). */
+export type CreatureKind = 'hopper' | 'shooter' | 'charger' | 'flyer' | 'guardian';
+export type CreatureSkin = 'air' | 'water' | 'fire' | 'earth';
+
+export interface CreatureSpawn {
+  id: string;
+  kind: CreatureKind;
+  skin: CreatureSkin;
+  /** Which world (city sets it): the guardian's defeat opens that world's shrine. */
+  world?: string;
+  /** Where it stands (feet), and how far it roams from there (0 = stays put). */
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+}
+
 declare module '../engine/State.ts' {
   interface GameState {
     /** Set by gear. */
@@ -89,7 +106,8 @@ declare module '../engine/State.ts' {
     safeZones: Zone[];
     /** Set by city: where enemies and townsfolk live. */
     npcZones: (Zone & { kind: 'street' | 'guard' })[];
-    /** Set by npcs (setting): no enemies. */
+    /** Set by city: the worlds' enemies (the creatures feature brings them to life). */
+    creatureSpawns: CreatureSpawn[];
     /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
     logos: { id: string; name: string }[];
   }
@@ -102,6 +120,14 @@ declare module '../engine/State.ts' {
     'player.revive': { x: number; z: number; yaw: number };
     /** A weapon swing reached its hit moment. */
     'player.attack': { x: number; y: number; z: number; yaw: number; heavy?: boolean };
+    /** A fall (into the sea, off a sky island) now puts the player back here. */
+    'player.checkpoint': { x: number; y: number; z: number };
+    /** The player fell and was put back at the last checkpoint. */
+    'player.fell': { x: number; y: number; z: number };
+    /** A world's enemy was beaten (a guardian opens its world's shrine). */
+    'creature.defeated': { id: string; kind: CreatureKind; world: string };
+    /** Give an item for free (a world's relic): owned and equipped. */
+    'gear.grant': { id: string };
     /** Push the player (explosions): added to its velocity. With `hold`, a zip (grappling hook): velocity set, kept that many seconds. */
     'player.impulse': { x: number; y: number; z: number; hold?: number };
     /** Spawn coins here (crate broken, enemy defeated). */

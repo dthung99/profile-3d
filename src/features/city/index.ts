@@ -217,7 +217,9 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           })),
         ),
       ];
+      places.push(...city.worlds.places);
       ctx.state.set('places', places);
+      ctx.state.set('creatureSpawns', city.worlds.creatures);
 
       // Tech logos: smash for badges (ids stay stable as long as the house and its logo order do).
       breakableLogos(

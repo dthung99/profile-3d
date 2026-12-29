@@ -125,8 +125,9 @@ export const ITEMS: ItemDef[] = [
     name: 'Wings',
     icon: '🪽',
     slot: 'back',
-    effect: 'Hold jump to fly. Stamina refills on the ground.',
+    effect: 'Hold jump to fly. Stamina refills on the ground. The Sky Isles relic.',
     price: { coins: 150, badges: ['cloud', 'cloud'] },
+    found: true, // earned at the top of the Sky Isles, not sold
     mods: { fly: 1, glide: 1 },
   },
   // Hand

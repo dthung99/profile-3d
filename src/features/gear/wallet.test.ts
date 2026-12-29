@@ -22,8 +22,8 @@ describe('Wallet', () => {
 
   it('refuses what it cannot afford', () => {
     const w = new Wallet(new Save());
-    expect(w.whyNot(item('wings'))).toMatch(/coins|badge/i);
-    expect(w.buy(item('wings'))).toBe(false);
+    expect(w.whyNot(item('ai-drone'))).toMatch(/coins|badge/i);
+    expect(w.buy(item('ai-drone'))).toBe(false);
   });
 
   it('every item has a unique id and a slot', () => {

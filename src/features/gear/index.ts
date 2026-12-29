@@ -149,6 +149,12 @@ export const gearFeature: Feature = {
       weapons.fire(attack, { x, y, z }, yaw, heavy);
     });
 
+    // A world's relic (the Sky Isles give the wings): free, worn at once.
+    ctx.bus.on('gear.grant', ({ id }) => {
+      const item = ITEM_BY_ID.get(id);
+      if (item) wallet.give(item);
+    });
+
     // The hidden pet bug.
     const bugAt = ctx.markers.find('item.petbug')[0];
     const bug = ITEM_BY_ID.get('pet-bug');

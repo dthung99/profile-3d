@@ -7,6 +7,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../engine/index.ts';
 import { buildHouse } from './houses.ts';
 import { Builder, rng, signMesh, type Smashable } from './kit.ts';
+import { buildWorlds, SHORE, type WorldsOut } from './worlds/index.ts';
 import { STREET, toWorld, type CityLayout, type HouseLot } from './layout.ts';
 
 /** glTF models the street uses (CC0 / MIT, see public/models/CREDITS.md). */
@@ -43,9 +44,13 @@ function buildGround(b: Builder, layout: CityLayout): { minZ: number; maxZ: numb
   // Grass (visual) + one big ground collider. A wider, darker field beyond the hedges.
   const grass = b.box('grass', halfX * 2 + 2, 0.2, len + 2, '#86bb6c', { cast: false });
   grass.position.set(0, -0.1, midZ);
-  const field = b.box('field', halfX * 2 + 240, 0.2, len + 240, '#6f9f58', { cast: false });
-  field.position.set(0, -0.12, midZ);
-  b.boxCollider(0, -0.5, midZ, halfX + 20, 0.5, len / 2 + 20);
+  // The town is an island: a sandy beach past the hedges, wet sand, then the sea (see worlds/).
+  const sand = b.box('beach', (halfX + SHORE) * 2, 0.3, len + SHORE * 2, '#e9d8a6', { cast: false });
+  sand.position.set(0, -0.17, midZ);
+  const wet = b.box('wet-sand', (halfX + SHORE + 2.5) * 2, 0.4, len + (SHORE + 2.5) * 2, '#d4b483', { cast: false });
+  wet.position.set(0, -0.62, midZ);
+  b.boxCollider(0, -0.5, midZ, halfX + SHORE, 0.5, len / 2 + SHORE);
+  b.boxCollider(0, -0.92, midZ, halfX + SHORE + 2.5, 0.5, len / 2 + SHORE + 2.5);
 
   // Road with curbs, sidewalks with paving joints, center dashes (flat decals, no colliders).
   const road = b.box('road', STREET.roadHalfWidth * 2, 0.02, len, '#4a4e69', { cast: false });
@@ -96,10 +101,18 @@ function buildGround(b: Builder, layout: CityLayout): { minZ: number; maxZ: numb
     top.position.set(x, 1.2, z);
     b.boxCollider(x, 1.5, z, w / 2, 1.5, d / 2); // taller than it looks: can't jump over
   };
-  hedge('hedge-w', -halfX, midZ, 1, len);
-  hedge('hedge-e', halfX, midZ, 1, len);
-  hedge('hedge-s', 0, minZ, halfX * 2 + 1, 1);
-  hedge('hedge-n', 0, maxZ, halfX * 2 + 1, 1);
+  // An opening in the middle of each side: the bridges to the four worlds.
+  const GATE = 3.5; // half width
+  const sideLen = len / 2 - GATE;
+  for (const x of [-halfX, halfX]) {
+    hedge(`hedge-${x}-a`, x, minZ + sideLen / 2, 1, sideLen);
+    hedge(`hedge-${x}-b`, x, maxZ - sideLen / 2, 1, sideLen);
+  }
+  const endLen = halfX - GATE + 0.5;
+  for (const z of [minZ, maxZ]) {
+    hedge(`hedge-${z}-a`, -halfX - 0.5 + endLen / 2, z, endLen, 1);
+    hedge(`hedge-${z}-b`, halfX + 0.5 - endLen / 2, z, endLen, 1);
+  }
   return { minZ, maxZ, halfX };
 }
 
@@ -315,6 +328,8 @@ export interface BuiltCity {
   clouds: TransformNode[];
   /** Trees, lamps, cars… that can be smashed (see scenery.ts). */
   smashables: Smashable[];
+  /** The four worlds around the town: god-view spots and enemies. */
+  worlds: WorldsOut;
 }
 
 export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name: string; title: string }): BuiltCity {
@@ -338,7 +353,9 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     }
   }
   // Trees: pines along the forest edge, round colorful trees in front of them.
+  const midZ = (bounds.minZ + bounds.maxZ) / 2;
   for (let z = bounds.minZ + 4; z < bounds.maxZ - 2; z += 6) {
+    if (Math.abs(z + 1.5 - midZ) < 6) continue; // keep the way to the bridges clear
     for (const side of [-1, 1]) {
       buildPine(b, side * (bounds.halfX - 3 - rand() * 2), z + (side > 0 ? 3 : 0) + rand() * 2, 1.2, rand);
       buildRoundTree(b, side * (bounds.halfX - 8 - rand() * 2), z + 1.5 + rand() * 2, 1.05, pickLeaves(rand), rand);
@@ -508,9 +525,10 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     clouds.push(c.root);
   }
 
+  const worlds = buildWorlds(ctx, b, bounds);
   const areas = new Areas(ctx);
   const merged = b.mergeStatic(0, undefined, areas);
   b.freezeModels(0, (n) => n === sky); // clouds drift
   b.intoAreas(areas, merged, (n) => n === sky);
-  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables };
+  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds };
 }

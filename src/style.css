@@ -1770,3 +1770,39 @@ body.touch .god-side kbd {
     max-height: calc(100% - 150px);
   }
 }
+
+/* A guardian's health bar (worlds). */
+.boss-bar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, 70vw);
+  z-index: 5;
+  pointer-events: none;
+  text-align: center;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 4px rgb(0 0 0 / 50%);
+}
+.boss-bar[hidden] {
+  display: none;
+}
+.boss-name {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+.boss-track {
+  height: 12px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 45%);
+  border: 2px solid rgb(255 255 255 / 80%);
+  overflow: hidden;
+}
+.boss-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ff6b6b, #ffd166);
+  transition: width 0.2s;
+}

@@ -8,6 +8,7 @@ import {
   turnTowards,
   type HitInfo,
   type Hittable,
+  type Ground,
   type Simulation,
   type Vec3,
 } from '../../engine/index.ts';
@@ -123,7 +124,14 @@ export class PlayerSim implements Hittable {
   private readonly hitThisSwing = new Set<string>();
 
   private readonly sim: Simulation;
-  private readonly spawn: Vec3;
+  /** Where a fall (into water, off a sky island) puts you back: the spawn, then the last checkpoint. */
+  checkpoint: Vec3;
+  /** Set when a fall put us back at the checkpoint (the feature shows it, then clears). */
+  fellBack = false;
+  /** Grip of what we stand on (1 = normal, low = ice). */
+  private traction = 1;
+  /** Thrown up by a spring or lava: the full arc, jump held or not. */
+  private sprung = false;
   private readonly body: RigidBody;
   private readonly collider: Collider;
   private readonly controller: KinematicCharacterController;
@@ -131,7 +139,7 @@ export class PlayerSim implements Hittable {
   constructor(sim: Simulation, id: string, spawn: Vec3) {
     this.sim = sim;
     this.id = id;
-    this.spawn = { ...spawn };
+    this.checkpoint = { ...spawn };
     this.body = sim.world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y, spawn.z),
     );
@@ -307,7 +315,9 @@ export class PlayerSim implements Hittable {
     const speed = (input.run ? P.runSpeed : P.walkSpeed) * (this.mods.runMul ?? 1);
     const tx = moving ? (input.moveX / len) * speed : 0;
     const tz = moving ? (input.moveZ / len) * speed : 0;
-    const accel = this.grounded ? P.groundAccel : P.airAccel * (this.mods.glide || this.mods.fly ? 2 : 1);
+    const accel = this.grounded
+      ? P.groundAccel * this.traction
+      : P.airAccel * (this.mods.glide || this.mods.fly ? 2 : 1);
     if (this.zipLeft <= 0) {
       this.vx = damp(this.vx, tx, accel, dt);
       this.vz = damp(this.vz, tz, accel, dt);
@@ -657,17 +667,64 @@ export class PlayerSim implements Hittable {
     }
     this.grounded = this.controller.computedGrounded();
     if (this.grounded && this.vy < 0) this.vy = 0;
-    if (!this.grounded && this.vy > 0 && m.y < this.vy * dt * 0.5) this.vy = 0; // bonked a ceiling
+    const ground = this.grounded ? this.groundUnder() : undefined;
+    this.traction = ground?.traction ?? 1;
+    if (ground) this.standOn(ground, m, dt);
+    // Bonked a ceiling (not just thrown up by a spring this step: that move comes next step).
+    if (!this.grounded && !ground?.bounce && this.vy > 0 && m.y < this.vy * dt * 0.5) this.vy = 0;
 
     const p = this.body.translation();
     // Moves pass through characters (the Crowd slides them apart), but you can land on one's head.
     if (!this.grounded && this.vy <= 0) this.standOnHead(p, m, dt);
     const next = { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z };
-    if (next.y < P.fallResetY) {
-      Object.assign(next, this.spawn);
-      this.vx = this.vy = this.vz = 0;
-    }
+    if (next.y < P.fallResetY) this.fallBack(next);
     this.body.setNextKinematicTranslation(next);
+  }
+
+  /** Fell (into the sea, off a sky island): back to the last checkpoint. */
+  private fallBack(next: Vec3): void {
+    Object.assign(next, this.checkpoint);
+    this.vx = this.vy = this.vz = 0;
+    this.fellBack = true;
+  }
+
+  /** The special floor we stand on, if any (see Simulation.grounds). */
+  private groundUnder(): Ground | undefined {
+    if (!this.sim.grounds.size) return undefined;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i++) {
+      const c = this.controller.computedCollision(i);
+      if (!c?.collider || (c.normal1?.y ?? 0) < 0.6) continue;
+      const g = this.sim.grounds.get(c.collider.handle);
+      if (g) return g;
+    }
+    // Snapped to the ground without touching it this step: look straight down.
+    const p = this.body.translation();
+    const hit = this.sim.world.castRay(
+      new RAPIER.Ray({ x: p.x, y: p.y, z: p.z }, { x: 0, y: -1, z: 0 }),
+      P.halfHeight + P.radius + 0.3,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      this.collider,
+    );
+    return hit ? this.sim.grounds.get(hit.collider.handle) : undefined;
+  }
+
+  /** Ride a moving floor, get thrown by a spring, burnt by lava. */
+  private standOn(g: Ground, m: { x: number; y: number; z: number }, dt: number): void {
+    g.onStand?.();
+    if (g.velocity) {
+      m.x += g.velocity.x * dt;
+      m.y += Math.max(0, g.velocity.y) * dt; // going down, snap-to-ground follows
+      m.z += g.velocity.z * dt;
+    }
+    if (g.bounce) {
+      this.vy = g.bounce;
+      this.sprung = true;
+      this.grounded = false;
+      if (g.hurt && this.canBeHit())
+        this.pendingHit = { attackerId: 'ground', dirX: 0, dirZ: 0, force: 0, damage: g.hurt, knockdown: false };
+    }
   }
 
   /** Falling onto another character: stand on its head and ride along while it walks. */
@@ -727,7 +784,9 @@ export class PlayerSim implements Hittable {
   private fall(dt: number): void {
     if (this.zipLeft > 0) return;
     let g: number = P.gravity;
+    if (this.vy <= 0) this.sprung = false;
     if (this.floating) g = P.floatGravity;
+    else if (this.sprung) g = P.gravity;
     else if (this.vy < 0) g *= P.fallMul;
     else if (!this.jumpHeld || !FREE_STATES.has(this.state)) g *= P.jumpCutMul;
     this.vy = Math.max(this.vy - g * dt, -P.maxFall);
@@ -754,10 +813,7 @@ export class PlayerSim implements Hittable {
       if (this.vy < 0) this.vy = 0;
       this.grounded = true;
     } else this.grounded = false;
-    if (next.y < P.fallResetY) {
-      Object.assign(next, this.spawn);
-      this.vx = this.vy = this.vz = 0;
-    }
+    if (next.y < P.fallResetY) this.fallBack(next);
     this.body.setNextKinematicTranslation(next);
   }
 }

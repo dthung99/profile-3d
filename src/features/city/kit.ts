@@ -50,7 +50,7 @@ export class Builder {
   private readonly mats = new Map<string, StandardMaterial>();
   readonly scene: Scene;
   readonly world: World;
-  private readonly ctx: GameContext;
+  readonly ctx: GameContext;
   /** Meshes that spin in place (door markers). */
   readonly spinners: Mesh[] = [];
 
