@@ -39,6 +39,12 @@ export interface Mods {
   coinMul?: number;
   /** Chance (0..1) that a hit crits for double damage (graduation cap). */
   crit?: number;
+  /** Walk and run on the sea (Tide pearl, Frost Bay relic). */
+  waterWalk?: number;
+  /** Lava and fire can't hurt you; you walk on lava (Ember core, Ember Crater relic). */
+  fireproof?: number;
+  /** Hits barely push you and never knock you down (Stone heart, Stone Canyon relic). */
+  steady?: number;
 }
 
 /** How the swing looks; the gear feature decides what it hits. */

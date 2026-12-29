@@ -257,6 +257,33 @@ export class Looks {
           return n;
         },
       },
+      'stone-heart': {
+        attach: 'chest',
+        build: () => {
+          const n = k.node('stone-heart');
+          k.box(n, 0.13, 0.13, 0.06, '#8d6e63', { y: -0.05, z: 0.27, rz: Math.PI / 4 });
+          k.box(n, 0.06, 0.06, 0.03, '#ffd166', { y: -0.05, z: 0.31, rz: Math.PI / 4 }, true);
+          return n;
+        },
+      },
+      'tide-pearl': {
+        attach: 'chest',
+        build: () => {
+          const n = k.node('tide-pearl');
+          k.ring(n, 0.1, 0.025, '#caf0f8', { y: -0.05, z: 0.26, rx: Math.PI / 2 });
+          k.ball(n, 0.09, '#48cae4', { y: -0.05, z: 0.27 }, true);
+          return n;
+        },
+      },
+      'ember-core': {
+        attach: 'chest',
+        build: () => {
+          const n = k.node('ember-core');
+          k.ball(n, 0.12, '#9d0208', { y: -0.05, z: 0.27 });
+          k.ball(n, 0.07, '#ffba08', { y: -0.05, z: 0.32 }, true);
+          return n;
+        },
+      },
     };
   }
 

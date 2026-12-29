@@ -1806,3 +1806,130 @@ body.touch .god-side kbd {
   background: linear-gradient(90deg, #ff6b6b, #ffd166);
   transition: width 0.2s;
 }
+
+/* ---- Guestbook (rate the town / message me) ---- */
+.fb {
+  width: 100%;
+}
+.fb h2 {
+  text-align: center;
+}
+.fb-lead {
+  text-align: center;
+}
+.fb-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+.fb-tabs button {
+  flex: 1;
+  padding: 8px 10px;
+  font: 800 14px var(--round);
+  color: var(--ink);
+  background: #f1efe6;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.fb-tabs button[aria-selected='true'] {
+  background: var(--gold);
+  box-shadow: 0 3px 0 var(--ink);
+}
+.fb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fb-form[hidden] {
+  display: none;
+}
+.fb-lead {
+  margin: 0;
+  font-weight: 700;
+}
+.fb-stars {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.fb-stars button {
+  padding: 0 2px;
+  font-size: 40px;
+  line-height: 1;
+  color: #d9d6c8;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-text-stroke: 2px var(--ink);
+  transition:
+    transform 0.12s ease,
+    color 0.12s ease;
+}
+.fb-stars button.on {
+  color: var(--gold);
+}
+.fb-stars button:hover {
+  transform: scale(1.18) rotate(-6deg);
+}
+.fb-word {
+  min-height: 1.3em;
+  margin: -4px 0 0;
+  font: 800 15px var(--round);
+  text-align: center;
+  color: var(--accent);
+}
+.fb input,
+.fb textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 11px;
+  font: 500 15px var(--round);
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  resize: vertical;
+}
+.fb input:focus,
+.fb textarea:focus {
+  outline: 3px solid var(--gold);
+  outline-offset: 1px;
+}
+.fb .fb-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.fb-form .game-btn {
+  align-self: center;
+  min-width: 50%;
+}
+.fb-status {
+  text-align: center;
+}
+.fb-status {
+  min-height: 1.2em;
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.fb-status.ok {
+  color: #2a9d55;
+  font-weight: 700;
+}
+.fb-status.err {
+  color: #d1495b;
+  font-weight: 700;
+}
+.fb-popup .game-btn {
+  display: block;
+  margin-top: 8px;
+}
+/* The pale envelope emoji gets a dark outline and richer color so it reads on the white button. */
+.hud-btn-mail .hud-icon {
+  filter: saturate(1.6) drop-shadow(1px 0 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink))
+    drop-shadow(0 -1px 0 var(--ink));
+}

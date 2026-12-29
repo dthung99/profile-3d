@@ -9,6 +9,7 @@ import { npcsFeature } from './features/npcs/index.ts';
 import { creaturesFeature } from './features/creatures/index.ts';
 import { fxFeature } from './features/fx/index.ts';
 import { mobileFeature, playGate } from './features/mobile/index.ts';
+import { feedbackFeature } from './features/feedback/index.ts';
 
 // Remember every file loaded (default is 250), so the offline cache gets them all (see below).
 performance.setResourceTimingBufferSize(2000);
@@ -30,6 +31,7 @@ startGame({
     creaturesFeature,
     godFeature,
     playerFeature({ spawn: SPAWN }),
+    feedbackFeature,
     mobileFeature,
   ],
   onReady: () => {

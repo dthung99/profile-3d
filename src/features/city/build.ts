@@ -2,7 +2,9 @@ import { Areas } from './areas.ts';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../engine/index.ts';
 import { buildHouse } from './houses.ts';
@@ -530,5 +532,21 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
   const merged = b.mergeStatic(0, undefined, areas);
   b.freezeModels(0, (n) => n === sky); // clouds drift
   b.intoAreas(areas, merged, (n) => n === sky);
+  if (ctx.lite) dropSmallFar(ctx.scene);
   return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds };
+}
+
+/**
+ * Phones: small things (tufts, bushes, posts, crates, lamps) aren't drawn past 90 m, where the fog
+ * mostly hides them already. Seen from the worlds, the town then costs a fraction of its draws.
+ * Set on the source meshes, so their instances follow.
+ */
+function dropSmallFar(scene: Scene): void {
+  const done = new Set<Mesh>();
+  for (const m of scene.meshes) {
+    const src = m instanceof InstancedMesh ? m.sourceMesh : m;
+    if (!(src instanceof Mesh) || done.has(src) || !src.getTotalVertices()) continue;
+    done.add(src);
+    if (m.getBoundingInfo().boundingSphere.radiusWorld < 1.6) src.addLODLevel(90, null);
+  }
 }

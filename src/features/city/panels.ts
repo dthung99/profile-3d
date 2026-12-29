@@ -42,7 +42,16 @@ export function aboutPanel(p: Profile): HTMLElement {
     el('p', { className: 'meta', text: p.title }),
     el('p', { text: p.about }),
     links(p.links),
+    messageMe(),
   );
+}
+
+/** Opens the guestbook's message form (the feedback feature listens for [data-feedback]). */
+function messageMe(): HTMLElement {
+  const b = el('button', { className: 'game-btn', text: '💌 Message me' });
+  b.type = 'button';
+  b.dataset.feedback = 'message';
+  return el('p', {}, b);
 }
 
 export function projectPanel(p: Project): HTMLElement {

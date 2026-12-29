@@ -277,6 +277,37 @@ export const ITEMS: ItemDef[] = [
     price: { coins: 100, badges: ['backend', 'cloud'] },
     mods: { regen: 1 },
   },
+  // The worlds' relics (charms, found at the top of each world, not sold).
+  {
+    id: 'stone-heart',
+    name: 'Stone heart',
+    icon: '🪨',
+    slot: 'charm',
+    effect: '+2 hearts, and hits barely push you: nothing knocks you down. The Stone Canyon relic.',
+    price: { coins: 0, badges: [] },
+    found: true,
+    mods: { hearts: 2, steady: 1 },
+  },
+  {
+    id: 'tide-pearl',
+    name: 'Tide pearl',
+    icon: '🫧',
+    slot: 'charm',
+    effect: 'Walk and run on the sea: no more falling in. The Frost Bay relic.',
+    price: { coins: 0, badges: [] },
+    found: true,
+    mods: { waterWalk: 1 },
+  },
+  {
+    id: 'ember-core',
+    name: 'Ember core',
+    icon: '🔥',
+    slot: 'charm',
+    effect: "Lava and fire can't hurt you: walk right across the lava. The Ember Crater relic.",
+    price: { coins: 0, badges: [] },
+    found: true,
+    mods: { fireproof: 1 },
+  },
   // Outfits: another character, looks only.
   {
     id: 'outfit-hooded',

@@ -2,7 +2,7 @@
 
 ## Status (built)
 
-All four worlds are in, procedural (no Blender art yet):
+All four worlds are in. Terrain is procedural; creatures, boulders, shrines, relics and the canyon arch are designed in Blender:
 
 | World           | Where | Route                                                                                     | Hazards                                                   | Code                                 |
 | --------------- | ----- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------ |
@@ -196,3 +196,24 @@ Clear the guardian → the relic appears on its shrine.
 3. Build **one world fully** as a sample; check looks and phone speed.
 4. Build the other three the same way.
 5. Items, final reward, polish.
+
+### Relic powers (built)
+
+Each relic is a found-only gear item, equipped on pickup (old saves get it on load):
+
+- **Sky Isles → Wings**: fly and glide.
+- **Frost Bay → Tide pearl** (`waterWalk`): the sea surface holds you; walk and run on water.
+- **Ember Crater → Ember core** (`fireproof`): lava and fire vents don't hurt; lava is a plain floor.
+- **Stone Canyon → Stone heart** (`hearts +2`, `steady`): hits push you 30% as far and never knock you down.
+
+Blender designs (scenes "Creatures" and "WorldProps") are exported as primitive tables
+(`src/features/creatures/shapes.ts`, `src/features/city/worlds/props.ts`; format in
+`src/engine/Shapes.ts`) and built and merged at runtime: a few KB, no model downloads.
+
+### Checks (done)
+
+- **Reachability:** a raycast scan of every walkable surface, linked by the real jump (run speed,
+  13.5 up, gravity 42, 85% margin), reaches all four summits from town without Wings. The
+  canyon's lift is the one moving link; riding it was checked by hand.
+- **Phones (lite):** worlds draw 50–70 calls; Ember, next to town, about as many as the town
+  itself (~240). Small town props aren't drawn past 90 m on phones.

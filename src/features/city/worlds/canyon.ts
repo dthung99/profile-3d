@@ -1,7 +1,8 @@
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import type { CreatureSpawn } from '../../../contracts/game.ts';
-import type { Vec3 } from '../../../engine/index.ts';
+import { buildPart, type Vec3 } from '../../../engine/index.ts';
 import type { Builder } from '../kit.ts';
+import { ARCH } from './props.ts';
 import type { Hazards } from './hazards.ts';
 import type { BuiltWorld, Site } from './types.ts';
 import { column, crystal, Falling, loose, Platform, ramp, rock, stairs, type Look } from './parts.ts';
@@ -140,15 +141,17 @@ export function buildCanyon(b: Builder, s: Site, hz: Hazards, rand: () => number
 
   // The summit: a crystal arch over the shrine.
   const top = P(MESA.r, SUMMIT, MESA.f);
-  for (const side of [-1, 1]) {
-    const p = P(MESA.r + side * 3, SUMMIT, MESA.f + 2);
-    crystal(b, p.x, p.y, p.z, 4.2, '#9d4edd', rand);
-    crystal(b, p.x + 0.6, p.y, p.z - 0.5, 2.6, '#c77dff', rand);
+  const foot = P(MESA.r, SUMMIT, MESA.f + 2);
+  const yaw = s.yaw(0);
+  const ARCH_COLORS = { rock: '#a0674f', rockdark: '#7a4b3a', crystal: '#9d4edd', crystal2: '#c77dff' };
+  for (const part of ARCH) {
+    const m = buildPart(b.scene, part);
+    m.rotation.y = yaw;
+    m.position.set(foot.x, foot.y, foot.z);
+    b.finish(m, ARCH_COLORS[part[1]], { cast: part[0] === 'b' });
   }
-  const archTop = P(MESA.r, SUMMIT + 4.2, MESA.f + 2);
-  const beam = b.box('crystal-beam', 6.8, 0.6, 0.8, '#c77dff');
-  beam.position.set(archTop.x, archTop.y, archTop.z);
-  beam.rotation.y = s.yaw(0);
+  for (const side of [-1, 1])
+    b.discCollider(foot.x + side * 3.1 * Math.cos(yaw), foot.y + 2.25, foot.z - side * 3.1 * Math.sin(yaw), 0.8, 4.5);
   hz.checkpoint(b, P(MESA.r - 4, SUMMIT, MESA.f - 3), s.color);
   foe('guardian', P(MESA.r + 2, SUMMIT, MESA.f - 2), 4);
 

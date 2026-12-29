@@ -2,10 +2,10 @@ import type { Collider, RigidBody } from '@dimforge/rapier3d';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
-import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
-import { RAPIER, type Ground, type Vec3 } from '../../../engine/index.ts';
+import { RAPIER, shapeMesh, type Ground, type Vec3 } from '../../../engine/index.ts';
+import { BOULDERS } from './props.ts';
 import type { Builder } from '../kit.ts';
 
 /**
@@ -83,8 +83,10 @@ export function column(
   cap.convertToFlatShadedMesh();
   b.finish(cap, look.top, { cast: false });
   cap.position.set(x, top - 0.1, z);
+  // Out to the drawn edge (cap lip + rough sides), so you never stand on rock and still fall.
+  const reach = radius + 0.15 + Math.min(radius * 0.125, 0.35);
   const c = b.world.createCollider(
-    RAPIER.ColliderDesc.cylinder((h + 0.1) / 2, radius + 0.1).setTranslation(x, bottom + (h + 0.1) / 2, z),
+    RAPIER.ColliderDesc.cylinder((h + 0.1) / 2, reach).setTranslation(x, bottom + (h + 0.1) / 2, z),
   );
   if (opts.ground) tag(b, c, opts.ground);
   return c;
@@ -162,8 +164,9 @@ export function rock(
   rand: () => number,
   solid = false,
 ): Mesh {
-  const m = CreateIcoSphere('rock', { radius: 1, subdivisions: 1 }, b.scene);
-  rough(m, rand, 0.45);
+  // One of the Blender boulders (faceted hulls), flat-shaded.
+  const m = shapeMesh(b.scene, 'rock', BOULDERS[Math.floor(rand() * BOULDERS.length)]!);
+  m.convertToFlatShadedMesh();
   m.scaling.set(size * (0.8 + rand() * 0.5), size * (0.55 + rand() * 0.4), size * (0.8 + rand() * 0.5));
   m.rotation.y = rand() * Math.PI * 2;
   m.position.set(x, y, z);

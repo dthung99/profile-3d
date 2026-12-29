@@ -104,6 +104,10 @@ export class PlayerSim implements Hittable {
   private shieldCooldown = 0;
   private regenTime = 0;
   private airJumps = 0;
+  /** Seconds since last on the ground (coyote time: you can still jump just after an edge). */
+  private sinceGround = 0;
+  /** Jump pressed a moment before landing: jump as soon as you touch down. */
+  private jumpBuffer = 0;
   private heavyCooldown = 0;
   private airDashes = 0;
   private hoverLeft = 0;
@@ -326,11 +330,15 @@ export class PlayerSim implements Hittable {
 
     this.jumpHeld = input.jumpHeld || input.jump;
     const jumpMul = this.mods.jumpMul ?? 1;
-    if (input.jump) {
-      if (this.grounded) {
-        this.vy = P.jumpSpeed * jumpMul;
-        this.grounded = false;
-      } else if (this.airJumps < (this.mods.airJumps ?? 0)) {
+    this.jumpBuffer = input.jump ? P.jumpBuffer : Math.max(0, this.jumpBuffer - dt);
+    const onGround = this.grounded || (this.sinceGround < P.coyoteTime && this.vy <= 0);
+    if (this.jumpBuffer > 0 && onGround) {
+      this.vy = P.jumpSpeed * jumpMul;
+      this.grounded = false;
+      this.sinceGround = 1;
+      this.jumpBuffer = 0;
+    } else if (input.jump) {
+      if (this.airJumps < (this.mods.airJumps ?? 0)) {
         this.airJumps++;
         this.vy = P.jumpSpeed * 0.9 * jumpMul; // rocket sneakers
       }
@@ -609,6 +617,8 @@ export class PlayerSim implements Hittable {
   private applyHit(hit: HitInfo): void {
     this.pendingHit = null;
     if (this.state === 'dead') return;
+    if (this.mods.fireproof && (hit.attackerId === 'fire' || hit.attackerId === 'ground')) return;
+    if (this.mods.steady) hit = { ...hit, force: hit.force * 0.3, knockdown: false };
     if (this.shieldReady) {
       // Wizard hat: the hit bounces off.
       this.shieldCooldown = P.shieldEvery;
@@ -666,6 +676,7 @@ export class PlayerSim implements Hittable {
       m.z = want.z;
     }
     this.grounded = this.controller.computedGrounded();
+    this.sinceGround = this.grounded ? 0 : this.sinceGround + dt;
     if (this.grounded && this.vy < 0) this.vy = 0;
     const ground = this.grounded ? this.groundUnder() : undefined;
     this.traction = ground?.traction ?? 1;
@@ -677,8 +688,20 @@ export class PlayerSim implements Hittable {
     // Moves pass through characters (the Crowd slides them apart), but you can land on one's head.
     if (!this.grounded && this.vy <= 0) this.standOnHead(p, m, dt);
     const next = { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z };
+    if (this.mods.waterWalk && this.state !== 'dead') this.walkOnWater(next);
     if (next.y < P.fallResetY) this.fallBack(next);
     this.body.setNextKinematicTranslation(next);
+  }
+
+  /** Tide pearl: the sea surface holds you like a floor. */
+  private walkOnWater(next: Vec3): void {
+    const stand = P.seaLevel + P.halfHeight + P.radius;
+    if (next.y > stand || this.vy > 0) return;
+    next.y = stand;
+    this.vy = 0;
+    this.grounded = true;
+    this.sinceGround = 0;
+    this.traction = 1;
   }
 
   /** Fell (into the sea, off a sky island): back to the last checkpoint. */
@@ -718,6 +741,7 @@ export class PlayerSim implements Hittable {
       m.y += Math.max(0, g.velocity.y) * dt; // going down, snap-to-ground follows
       m.z += g.velocity.z * dt;
     }
+    if (g.hurt && this.mods.fireproof) return; // Ember core: lava is just a hot floor
     if (g.bounce) {
       this.vy = g.bounce;
       this.sprung = true;

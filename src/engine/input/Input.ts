@@ -16,6 +16,7 @@ export class Input {
 
   constructor(target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
+      if (typing(e.target)) return; // a form field (feedback, search): the keys are text, not moves
       if (this.captureKeys && GAME_KEYS.has(e.code)) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.down.add(e.code);
@@ -65,4 +66,14 @@ export class Input {
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
   }
+}
+
+/** True for text fields, where keys must type instead of playing. */
+function typing(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return (
+    target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type)
+  );
 }

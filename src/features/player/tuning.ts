@@ -14,8 +14,11 @@ export const PLAYER = {
   jumpSpeed: 13.5, // peak height = jumpSpeed² / (2·gravity) ≈ 2.2 m, up in ~0.32 s
   fallMul: 1.6, // falling pulls harder than rising: snappy, not floaty
   jumpCutMul: 2.2, // let go of jump early = a short hop
+  coyoteTime: 0.12, // still jump this long after walking off an edge
+  jumpBuffer: 0.12, // jump pressed this long before landing still counts
   maxFall: 30, // terminal fall speed (m/s)
   floatGravity: 25, // gravity while wings / jetpack / cape are active (items tuned for it)
+  seaLevel: -0.6, // the sea's surface (see city/worlds)
   fallResetY: -4, // below the sea (y ≈ -0.6): you fell in
 
   // Dash (Z): short burst in the move direction (or facing). One air dash per jump.

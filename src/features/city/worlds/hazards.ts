@@ -46,14 +46,14 @@ export class Hazards {
   }
 
   /** Hurt the player (from `from`, pushing away from it). */
-  hurt(from: Vec3, damage: number, force = 8, knockdown = false): void {
+  hurt(from: Vec3, damage: number, force = 8, knockdown = false, kind: 'trap' | 'fire' = 'trap'): void {
     const actor = this.ctx.actor.get();
     if (!actor) return;
     const t = this.ctx.sim.hits.get(actor.id);
     if (!t?.canBeHit()) return;
     const p = actor.position();
     const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
-    t.onHit({ attackerId: 'trap', dirX: (p.x - from.x) / d, dirZ: (p.z - from.z) / d, force, damage, knockdown });
+    t.onHit({ attackerId: kind, dirX: (p.x - from.x) / d, dirZ: (p.z - from.z) / d, force, damage, knockdown });
   }
 
   /** A glowing (unlit) material, shared by color. */
@@ -125,7 +125,7 @@ export class Hazards {
         if (!burning) return;
         const p = this.player();
         if (p && Math.hypot(p.x - at.x, p.z - at.z) < 1.1 && p.y > at.y - 0.5 && p.y < at.y + HEIGHT)
-          this.hurt({ x: at.x + 0.01, y: at.y, z: at.z }, 1, 6, true);
+          this.hurt({ x: at.x + 0.01, y: at.y, z: at.z }, 1, 6, true, 'fire');
       },
       draw: () => {
         const u = (this.time / period + offset) % 1;
