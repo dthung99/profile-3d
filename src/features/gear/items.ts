@@ -31,7 +31,7 @@ export interface ItemDef {
     onX?: boolean;
   };
   /** Companions: how it behaves (companions.ts). */
-  companion?: 'cat' | 'drone' | 'bug';
+  companion?: 'cat' | 'drone' | 'bug' | 'sprite';
   /** Found in the world, not sold (and can't be sold). */
   found?: boolean;
   /** 3D look id (looks.ts); defaults to the item id. */
@@ -185,19 +185,6 @@ export const ITEMS: ItemDef[] = [
     },
   },
   {
-    id: 'frost-staff',
-    name: 'Frost staff',
-    icon: '❄️',
-    slot: 'hand',
-    effect: 'Icy cone: freezes enemies for 3 s.',
-    price: { coins: 130, badges: ['ai', 'cloud'] },
-    swing: {
-      move: 'raise',
-      time: 0.6,
-      attack: { shape: 'cone', damage: 1, range: 4, angle: 0.8, force: 1, stun: 3 },
-    },
-  },
-  {
     id: 'grappling-hook',
     name: 'Grappling hook',
     icon: '🪝',
@@ -234,7 +221,7 @@ export const ITEMS: ItemDef[] = [
     name: 'AI drone',
     icon: '🛸',
     slot: 'companion',
-    effect: 'Points to rings you have not read yet and zaps enemies.',
+    effect: 'Your guide: points to the rings you have not read yet.',
     price: { coins: 140, badges: ['ai', 'cloud'] },
     companion: 'drone',
   },
@@ -249,12 +236,40 @@ export const ITEMS: ItemDef[] = [
     mods: { noclip: 1 },
     found: true,
   },
-  // Charms
+  // Charms: small boosts in a fight.
+  {
+    id: 'thunder-charm',
+    name: 'Thunder charm',
+    icon: '⚡',
+    slot: 'charm',
+    effect: 'Every 6th hit you land zaps one more enemy nearby.',
+    price: { coins: 90, badges: ['backend', 'frontend'] },
+    mods: { thunder: 1 },
+  },
+  {
+    id: 'thorn-charm',
+    name: 'Thorn charm',
+    icon: '🌵',
+    slot: 'charm',
+    effect: 'Enemies that hit you take a little damage back.',
+    price: { coins: 70, badges: ['lang'] },
+    mods: { thorns: 0.5 },
+  },
+  {
+    id: 'vampire-fang',
+    name: 'Vampire fang',
+    icon: '🩸',
+    slot: 'charm',
+    effect: 'Every 8th enemy you beat heals a heart.',
+    price: { coins: 110, badges: ['cloud', 'lang'] },
+    mods: { vampire: 1 },
+  },
+  // Trinkets: helpers outside fights.
   {
     id: 'coin-magnet',
     name: 'Coin magnet',
     icon: '🧲',
-    slot: 'charm',
+    slot: 'trinket',
     effect: 'Coins fly to you from far away.',
     price: { coins: 40, badges: ['backend'] },
     mods: { magnet: 7 },
@@ -263,7 +278,7 @@ export const ITEMS: ItemDef[] = [
     id: 'lucky-clover',
     name: 'Lucky clover',
     icon: '🍀',
-    slot: 'charm',
+    slot: 'trinket',
     effect: '+50% coins.',
     price: { coins: 80, badges: ['lang', 'frontend'] },
     mods: { coinMul: 1.5 },
@@ -272,41 +287,52 @@ export const ITEMS: ItemDef[] = [
     id: 'heart-amulet',
     name: 'Heart amulet',
     icon: '💗',
-    slot: 'charm',
+    slot: 'trinket',
     effect: 'Slowly heals your hearts.',
     price: { coins: 100, badges: ['backend', 'cloud'] },
     mods: { regen: 1 },
   },
-  // The worlds' relics (charms, found at the top of each world, not sold).
   {
-    id: 'stone-heart',
-    name: 'Stone heart',
-    icon: '🪨',
-    slot: 'charm',
-    effect: '+2 hearts, and hits barely push you: nothing knocks you down. The Stone Canyon relic.',
+    id: 'snack-pouch',
+    name: 'Snack pouch',
+    icon: '🍎',
+    slot: 'trinket',
+    effect: 'Enemies and crates sometimes drop a heart.',
+    price: { coins: 60, badges: ['frontend'] },
+    mods: { snacks: 1 },
+  },
+  // The worlds' relics (found at the top of each world, not sold).
+  {
+    id: 'stone-crown',
+    name: 'Stone crown',
+    icon: '👑',
+    slot: 'head',
+    effect:
+      'A stone shield blocks a hit and refills 6 s after your last hit. +1 heart, and hits never push, stun or knock you down. The Stone Canyon relic.',
     price: { coins: 0, badges: [] },
     found: true,
-    mods: { hearts: 2, steady: 1 },
+    mods: { hearts: 1, shield: 1, steady: 1 },
   },
   {
-    id: 'tide-pearl',
-    name: 'Tide pearl',
-    icon: '🫧',
+    id: 'frost-charm',
+    name: 'Frost charm',
+    icon: '❄️',
     slot: 'charm',
-    effect: 'Walk and run on the sea: no more falling in. The Frost Bay relic.',
+    effect: 'Every hit you land freezes the enemy for 1.5 s: fists, weapons, dash, air hits. The Frost Bay relic.',
     price: { coins: 0, badges: [] },
     found: true,
-    mods: { waterWalk: 1 },
+    mods: { freeze: 1.5 },
   },
   {
-    id: 'ember-core',
-    name: 'Ember core',
-    icon: '🔥',
-    slot: 'charm',
-    effect: "Lava and fire can't hurt you: walk right across the lava. The Ember Crater relic.",
+    id: 'ember-sprite',
+    name: 'Ember phoenix',
+    icon: '🐦‍🔥',
+    slot: 'companion',
+    effect:
+      'A phoenix chick that flies with you and shoots fireballs at enemies: they burn for 2 s. The Ember Crater relic.',
     price: { coins: 0, badges: [] },
     found: true,
-    mods: { fireproof: 1 },
+    companion: 'sprite',
   },
   // Outfits: another character, looks only.
   {
@@ -354,6 +380,7 @@ export const SLOTS: { slot: Slot; name: string; icon: string }[] = [
   { slot: 'hand', name: 'Hand', icon: '✋' },
   { slot: 'companion', name: 'Companion', icon: '🐾' },
   { slot: 'charm', name: 'Charm', icon: '🔮' },
+  { slot: 'trinket', name: 'Trinket', icon: '🧭' },
   { slot: 'outfit', name: 'Character', icon: '🎭' },
 ];
 
@@ -387,3 +414,8 @@ export function heavyOf(a: Attack): Attack {
       return { ...a, damage: a.damage * 3, range: a.range * 1.2, pull: a.pull * 1.4 };
   }
 }
+
+/** Items taken out of the game: owners get back what they paid (see Wallet). */
+export const RETIRED: Record<string, { coins: number }> = {
+  'frost-staff': { coins: 130 }, // its freeze lives on in the Frost charm
+};

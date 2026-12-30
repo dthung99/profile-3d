@@ -55,3 +55,20 @@ export function shapeMesh(scene: Scene, name: string, shape: ShapeMesh): Mesh {
   data.applyToMesh(m);
   return m;
 }
+
+/** A chunky low-poly heart about `size` m wide, facing +z (healing pickups, the fountain). */
+export function heartMesh(scene: Scene, name: string, size = 0.5): Mesh {
+  const parts = [-1, 1].map((sx) => {
+    const lobe = CreateSphere('h', { diameter: 0.56, segments: 3 }, scene);
+    lobe.position.set(sx * 0.2, 0.12, 0);
+    return lobe;
+  });
+  const tip = CreateCylinder('h', { diameterTop: 0.94, diameterBottom: 0, height: 0.62, tessellation: 10 }, scene);
+  tip.position.y = -0.2;
+  const heart = Mesh.MergeMeshes([...parts, tip], true)!;
+  heart.name = name;
+  heart.scaling.set(size, size, size * 0.55);
+  heart.bakeCurrentTransformIntoVertices();
+  heart.convertToFlatShadedMesh();
+  return heart;
+}

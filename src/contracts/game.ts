@@ -4,7 +4,7 @@
  */
 
 /** Equipment slots. Hand = what C does; companion follows you; charm = passive bonus. */
-export type Slot = 'head' | 'feet' | 'back' | 'hand' | 'companion' | 'charm' | 'outfit';
+export type Slot = 'head' | 'feet' | 'back' | 'hand' | 'companion' | 'charm' | 'trinket' | 'outfit';
 
 /**
  * Numeric effects of everything equipped, summed. Missing = 0 (or ×1 for *Mul).
@@ -39,11 +39,18 @@ export interface Mods {
   coinMul?: number;
   /** Chance (0..1) that a hit crits for double damage (graduation cap). */
   crit?: number;
-  /** Walk and run on the sea (Tide pearl, Frost Bay relic). */
-  waterWalk?: number;
-  /** Lava and fire can't hurt you; you walk on lava (Ember core, Ember Crater relic). */
-  fireproof?: number;
-  /** Hits barely push you and never knock you down (Stone heart, Stone Canyon relic). */
+  /** Every hit you land freezes the enemy this many seconds (Frost charm, Frost Bay relic). */
+  freeze?: number;
+  /** Every 6th hit you land zaps one more enemy nearby (Thunder charm). */
+  thunder?: number;
+  /** Enemies that hit you take this much damage back (Thorn charm). */
+  thorns?: number;
+  /** Every 8th enemy you beat heals one heart (Vampire fang). */
+  vampire?: number;
+  /** Enemies and crates sometimes drop a heart (Snack pouch). */
+  snacks?: number;
+  /** Hits never push, stun or knock you down, and the shield refills 6 s after your last hit
+   * (Stone crown, Stone Canyon relic). */
   steady?: number;
 }
 
@@ -128,7 +135,8 @@ declare module '../engine/State.ts' {
     /** Set by gear. */
     loadout: Loadout;
     /** Set by player. */
-    hearts: { hp: number; max: number; shield: boolean };
+    /** `shield`: ready now; `hasShield`: a shield is worn (shown empty while it refills). */
+    hearts: { hp: number; max: number; shield: boolean; hasShield: boolean };
     /** Wings stamina 0..1, or null when not flying. Set by player. */
     stamina: number | null;
     /** Set by god view. */
@@ -166,6 +174,8 @@ declare module '../engine/State.ts' {
     'gear.grant': { id: string };
     /** Push the player (explosions): added to its velocity. With `hold`, a zip (grappling hook): velocity set, kept that many seconds. */
     'player.impulse': { x: number; y: number; z: number; hold?: number };
+    /** Give the player back hearts (the town fountain, a heart pickup). */
+    'player.heal': { amount: number };
     /** Spawn coins here (crate broken, enemy defeated). */
     'loot.drop': { x: number; y: number; z: number; coins: number };
     /** A tech logo was destroyed: its badge goes to the wallet. */
@@ -176,6 +186,10 @@ declare module '../engine/State.ts' {
     'fx.text': { x: number; y: number; z: number; text: string; color?: string; big?: boolean };
     /** A hit landed here: flash and sparks. power ~1 (0.5 light … 2 huge). */
     'fx.impact': { x: number; y: number; z: number; power: number };
+    /** An enemy froze here (ice burst + crack), or thawed (`thaw`: the ice shatters). */
+    'fx.freeze': { x: number; y: number; z: number; thaw?: boolean };
+    /** A short lightning zigzag between two points (Thunder charm). */
+    'fx.zap': { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } };
     /** First-visit intro popup was closed. */
     'intro.done': void;
   }

@@ -52,6 +52,10 @@ export const npcsFeature: Feature = {
       );
       ctx.blobShadow(npc.root, 0.4 + def.height * 0.2);
       npc.onHurt = () => ctx.sfx.play(...SOUNDS.hit);
+      npc.onFreeze = (on) => {
+        const p = npc.position();
+        ctx.bus.emit('fx.freeze', { x: p.x, y: p.y, z: p.z, thaw: !on });
+      };
       npc.onDeath = () => {
         ctx.sfx.play(...SOUNDS.die);
         const p = npc.position();

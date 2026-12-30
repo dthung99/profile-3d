@@ -1,11 +1,11 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import { MOVE_FILTER, RAPIER, type Feature, type Vec3 } from '../../engine/index.ts';
+import { MOVE_FILTER, RAPIER, type Feature } from '../../engine/index.ts';
 import type { Slot } from '../../contracts/game.ts';
 import { Companion } from './companions.ts';
 import { chip, FAMILIES, familyOf, FAMILY_ORDER } from './families.ts';
 import { ITEMS, ITEM_BY_ID, heavyOf, STARTER_COINS } from './items.ts';
 import { Looks, WEAPON_MODELS } from './looks.ts';
-import { Loot } from './loot.ts';
+import { Loot, type Collector } from './loot.ts';
 import { ShopUi } from './shop.ts';
 import { SOUNDS } from './sounds.ts';
 import { buildStall, SHOPKEEPER_MODEL } from './stall.ts';
@@ -13,6 +13,10 @@ import { Wallet } from './wallet.ts';
 import { Weapons } from './weapons.ts';
 
 export { ITEMS, type ItemDef } from './items.ts';
+
+/** Chance a drop also pops a heart: small drops (crates) and big ones (enemies, chests). */
+/** Heart drop chance with the Snack pouch (none without it). */
+const HEART_CHANCE = { small: 0.1, big: 0.3 };
 
 /** Equipment slot → where it hangs on the character. Companions follow on their own. */
 const ATTACH: Partial<Record<Slot, string>> = {
@@ -80,6 +84,9 @@ export const gearFeature: Feature = {
         const look = item ? looks.get(item.look ?? item.id) : null;
         actor.equip(attach, look ? () => look.build() : null, look?.raw);
       }
+      // Frost charm: a small icy glow on both hands (two glowing meshes, nothing per frame).
+      const frost = wallet.equippedIn('charm')?.id === 'frost-charm' ? looks.get('frost-hands') : null;
+      actor.equip('hands', frost ? () => frost.build() : null);
       const pet = wallet.equippedIn('companion')?.companion ?? null;
       if (companion?.kind !== pet) {
         companion?.dispose();
@@ -145,7 +152,12 @@ export const gearFeature: Feature = {
     }
 
     // Coins from crates and enemies; badges from logos.
-    ctx.bus.on('loot.drop', ({ x, y, z, coins: n }) => loot.drop({ x, y, z }, n));
+    ctx.bus.on('loot.drop', ({ x, y, z, coins: n }) => {
+      loot.drop({ x, y, z }, n);
+      // Snack pouch: sometimes a heart too (more often from bigger drops: enemies, chests).
+      if (!wallet.loadout().mods.snacks) return;
+      if (Math.random() < (n >= 5 ? HEART_CHANCE.big : HEART_CHANCE.small)) loot.dropHeart({ x, y, z });
+    });
     ctx.bus.on('badge.found', ({ id, name }) => {
       if (!wallet.addBadge({ id, name })) return;
       const f = familyOf(name);
@@ -198,13 +210,22 @@ export const gearFeature: Feature = {
       t += dt;
       if (!dressed) dress();
       const actor = ctx.actor.get();
-      const collectors: { p: Vec3; radius: number }[] = [];
+      const collectors: Collector[] = [];
       if (actor && ctx.state.get('mode') === 'play') {
         const p = actor.position();
-        collectors.push({ p, radius: ctx.state.get('loadout')?.mods.magnet ?? 0 });
+        const hearts = ctx.state.get('hearts');
+        collectors.push({
+          p,
+          radius: ctx.state.get('loadout')?.mods.magnet ?? 0,
+          hearts: !!hearts && hearts.hp < hearts.max,
+        });
       }
       if (companion?.kind === 'cat') collectors.push({ p: companion.position(), radius: 0.9 });
-      loot.update(dt, collectors, addCoins);
+      loot.update(dt, collectors, addCoins, () => {
+        const p = ctx.actor.get()?.position();
+        ctx.bus.emit('player.heal', { amount: 1 });
+        if (p) ctx.bus.emit('fx.text', { x: p.x, y: p.y + 2, z: p.z, text: '+❤️', color: '#ff4d6d' });
+      });
       weapons.update(dt);
       companion?.update(dt);
       if (bugNode) {

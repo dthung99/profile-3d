@@ -63,6 +63,10 @@ export const creaturesFeature: Feature = {
       const c = new Creature(s, looks, ctx.scene, ctx.sim.world);
       ctx.blobShadow(c.root, c.radius * 0.9);
       c.onHurt = () => ctx.sfx.play(...SOUNDS.hit);
+      c.onFreeze = (on) => {
+        const p = c.position();
+        ctx.bus.emit('fx.freeze', { x: p.x, y: p.y, z: p.z, thaw: !on });
+      };
       c.onDeath = () => {
         ctx.sfx.play(...SOUNDS.die);
         const p = c.position();

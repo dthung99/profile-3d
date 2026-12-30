@@ -33,9 +33,21 @@ export interface Hittable {
 /** Registry + queries for hits. Hits are simple shapes, independent of animations. */
 export class HitSystem {
   private readonly targets = new Map<string, Hittable>();
+  private readonly watchers: ((target: Hittable, hit: HitInfo) => void)[] = [];
 
   add(t: Hittable): void {
+    // Every hit on a registered target is also reported to the watchers (charms, after the hit lands).
+    const onHit = t.onHit.bind(t);
+    t.onHit = (hit) => {
+      onHit(hit);
+      for (const w of this.watchers) w(t, hit);
+    };
     this.targets.set(t.id, t);
+  }
+
+  /** Be told about every hit on any target, after it was applied. */
+  watch(fn: (target: Hittable, hit: HitInfo) => void): void {
+    this.watchers.push(fn);
   }
 
   remove(id: string): void {

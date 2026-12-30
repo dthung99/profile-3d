@@ -9,9 +9,17 @@ import type { Site } from './types.ts';
 /** What each world's relic is called, does, and which gear item it gives (equipped at once). */
 const RELIC: Record<Site['id'], { name: string; line: string; item: string }> = {
   sky: { name: 'Wings', line: 'Hold jump in the air to fly. They are yours now.', item: 'wings' },
-  frost: { name: 'Tide pearl', line: 'The sea holds you up now: walk on water.', item: 'tide-pearl' },
-  ember: { name: 'Ember core', line: "Lava and fire can't hurt you anymore.", item: 'ember-core' },
-  canyon: { name: 'Stone heart', line: '+2 hearts, and nothing knocks you down.', item: 'stone-heart' },
+  frost: { name: 'Frost charm', line: 'Every hit you land freezes the enemy now.', item: 'frost-charm' },
+  ember: {
+    name: 'Ember phoenix',
+    line: 'A phoenix chick flies with you now and burns your enemies.',
+    item: 'ember-sprite',
+  },
+  canyon: {
+    name: 'Stone crown',
+    line: 'A stone shield, +1 heart, and nothing knocks you around.',
+    item: 'stone-crown',
+  },
 };
 
 /**

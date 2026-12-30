@@ -4,6 +4,8 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -85,6 +87,8 @@ export class Npc implements Hittable {
   private pushX = 0;
   private pushZ = 0;
   private stun = 0;
+  /** After a freeze, a while before the next can land (3 s after it ends). */
+  private thaw = 0;
   private flash = 0;
   private lineAt = -1e9;
   private lineIndex = Math.floor(Math.random() * 3);
@@ -174,6 +178,9 @@ export class Npc implements Hittable {
   onDeath: () => void = () => {};
   /** Set by the feature: hit by the player. */
   onHurt: () => void = () => {};
+  /** Froze (true) or thawed (false), for the ice burst. */
+  onFreeze: (on: boolean) => void = () => {};
+  private ice: InstancedMesh | null = null;
 
   /** Critical hits taken: each one adds the base coin drop again (up to ×3). */
   crits = 0;
@@ -190,12 +197,17 @@ export class Npc implements Hittable {
     this.onHurt();
     if (this.hp <= 0) {
       this.set('dead');
+      this.ice?.setEnabled(false);
       this.onDeath();
       return;
     }
-    if (hit.stun) {
+    if (hit.stun && this.thaw <= 0) {
       this.stun = hit.stun;
+      this.thaw = hit.stun + 3;
       this.set('frozen');
+      this.frozen(true);
+    } else if (this.state === 'frozen') {
+      // Still frozen: the hit lands, the ice holds.
     } else if (hit.damage >= 0.5) this.set('hurt');
   }
 
@@ -205,6 +217,7 @@ export class Npc implements Hittable {
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.flash = Math.max(0, this.flash - dt);
     this.aggro = Math.max(0, this.aggro - dt);
+    this.thaw -= dt;
     const me = this.position();
     const d = this.def;
     let speed = 0;
@@ -216,7 +229,10 @@ export class Npc implements Hittable {
         break;
       case 'frozen':
         this.stun -= dt;
-        if (this.stun <= 0) this.set('chase');
+        if (this.stun <= 0) {
+          this.set('chase');
+          this.frozen(false);
+        }
         break;
       case 'hurt':
         if (this.t > 0.4) this.set(d.brain === 'thief' ? 'flee' : 'chase');
@@ -356,6 +372,18 @@ export class Npc implements Hittable {
     return { speed, face: g };
   }
 
+  /** Show or hide the ice block (one shared see-through cube, instanced). */
+  private frozen(on: boolean): void {
+    if (on && !this.ice) {
+      this.ice = iceBlock(this.root.getScene()).createInstance(`npc-ice-${this.id}`);
+      this.ice.parent = this.root;
+      this.ice.scaling.set(RADIUS * 2.8, (HALF + RADIUS) * 2.3, RADIUS * 2.8);
+      this.ice.position.y = HALF + RADIUS;
+    }
+    this.ice?.setEnabled(on);
+    this.onFreeze(on);
+  }
+
   private set(s: State): void {
     if (s === this.state) return;
     this.state = s;
@@ -455,4 +483,18 @@ function friendlyGem(scene: Scene): Mesh {
   gem.isPickable = false;
   gem.isVisible = false; // only the instances show
   return gem;
+}
+
+let ice: Mesh | null = null;
+function iceBlock(scene: Scene): Mesh {
+  if (ice && !ice.isDisposed()) return ice;
+  ice = CreateBox('npc-ice', { size: 1 }, scene);
+  const m = new StandardMaterial('npc-ice', scene);
+  m.diffuseColor = new Color3(0.7, 0.9, 1);
+  m.emissiveColor = new Color3(0.25, 0.45, 0.6);
+  m.alpha = 0.45;
+  ice.material = m;
+  ice.isPickable = false;
+  ice.isVisible = false; // only the instances show
+  return ice;
 }

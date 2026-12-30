@@ -15,6 +15,7 @@ const DOLL: Record<Slot, string> = {
   companion: '3 / 1',
   feet: '3 / 2',
   charm: '3 / 3',
+  trinket: '1 / 3',
   outfit: '1 / 1',
 };
 

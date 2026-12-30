@@ -6,7 +6,7 @@ import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import type { GameContext } from '../../engine/index.ts';
+import { heartMesh, type GameContext } from '../../engine/index.ts';
 import { buildHouse } from './houses.ts';
 import { Builder, rng, signMesh, type Smashable } from './kit.ts';
 import { buildWorlds, SHORE, type WorldsOut } from './worlds/index.ts';
@@ -101,7 +101,8 @@ function buildGround(b: Builder, layout: CityLayout): { minZ: number; maxZ: numb
     m.position.set(x, 0.6, z);
     const top = b.box(`${name}-top`, w + 0.1, 0.25, d + 0.1, '#5c8a35', { cast: false });
     top.position.set(x, 1.2, z);
-    b.boxCollider(x, 1.5, z, w / 2, 1.5, d / 2); // taller than it looks: can't jump over
+    // Exactly as tall as it looks (top at 1.325 m), so you stand on the hedge, not on air.
+    b.boxCollider(x, 0.6625, z, w / 2 + 0.05, 0.6625, d / 2 + 0.05);
   };
   // An opening in the middle of each side: the bridges to the four worlds.
   const GATE = 3.5; // half width
@@ -281,6 +282,47 @@ function buildCar(b: Builder, path: string, x: number, z: number, yaw: number): 
   );
 }
 
+/** The healing fountain: on the plaza, between the welcome sign and the corner planter. */
+export const FOUNTAIN = { x: -6.3, z: -3.6, radius: 1.3, healRange: 2.2 };
+
+/** A round stone fountain with a two-tier spout and a glowing heart above: stand by it to heal. */
+function buildFountain(b: Builder, x: number, z: number): { x: number; z: number; heart: Mesh } {
+  const stone = '#a39e93';
+  const trim = '#8f877b';
+  const water = '#56cfe1';
+  const cyl = (h: number, top: number, bottom: number, y: number, color: string, tess = 16) => {
+    const m = CreateCylinder(
+      'fountain',
+      { height: h, diameterTop: top, diameterBottom: bottom, tessellation: tess },
+      b.scene,
+    );
+    b.finish(m, color, { cast: tess > 8 });
+    m.position.set(x, y, z);
+    return m;
+  };
+  const r = FOUNTAIN.radius * 2;
+  cyl(0.55, r, r + 0.1, 0.275, stone); // basin wall
+  cyl(0.1, r + 0.12, r + 0.12, 0.6, trim); // rim
+  cyl(0.04, r - 0.3, r - 0.3, 0.45, water); // pool
+  cyl(1.1, 0.34, 0.46, 0.85, stone, 10); // pillar
+  cyl(0.18, 1.3, 0.5, 1.45, trim); // upper bowl
+  cyl(0.03, 1.12, 1.12, 1.54, water); // its water
+  cyl(0.4, 0.14, 0.22, 1.7, stone, 8); // spout
+  // Falling water: thin glassy rings from the bowl's lip down to the pool.
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const jet = b.box('fountain-jet', 0.06, 0.95, 0.06, water, { cast: false });
+    jet.position.set(x + Math.cos(a) * 0.62, 1.0, z + Math.sin(a) * 0.62);
+  }
+  b.cylinderCollider(x, z, 0.65, FOUNTAIN.radius + 0.05);
+  b.cylinderCollider(x, z, 1.9, 0.6);
+  const heart = heartMesh(b.scene, 'fountain-heart', 0.55);
+  heart.material = b.mat('#ff4d6d', true);
+  heart.isPickable = false;
+  heart.position.set(x, 2.5, z);
+  return { x, z, heart };
+}
+
 function buildWelcomeSign(b: Builder, layout: CityLayout, name: string, title: string): { x: number; z: number } {
   const { x, z, yaw } = layout.welcomeSign;
   const root = new TransformNode('welcome', b.scene);
@@ -332,6 +374,8 @@ export interface BuiltCity {
   smashables: Smashable[];
   /** The four worlds around the town: god-view spots and enemies. */
   worlds: WorldsOut;
+  /** The healing fountain on the plaza: its floating heart spins (city/index). */
+  fountain: { x: number; z: number; heart: Mesh };
 }
 
 export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name: string; title: string }): BuiltCity {
@@ -413,6 +457,8 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     const x = -lot.side * (STREET.roadHalfWidth - 1.15);
     buildCar(b, CITY_MODELS.cars[(i / 2) % CITY_MODELS.cars.length]!, x, lot.z + 1, lot.side > 0 ? Math.PI : 0);
   });
+
+  const fountain = buildFountain(b, FOUNTAIN.x, FOUNTAIN.z);
 
   // Round stone planters on the plaza corners, with a bush and flowers.
   for (const [px, pz] of [
@@ -533,7 +579,7 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
   b.freezeModels(0, (n) => n === sky); // clouds drift
   b.intoAreas(areas, merged, (n) => n === sky);
   if (ctx.lite) dropSmallFar(ctx.scene);
-  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds };
+  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds, fountain };
 }
 
 /**

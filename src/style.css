@@ -129,6 +129,7 @@ kbd {
   padding: 16px;
   background: #1b1b2f66;
   animation: fade-in 0.15s ease-out;
+  z-index: 6; /* over the god view side panel and other HUD */
 }
 .panel-backdrop[hidden] {
   display: none;
@@ -431,7 +432,8 @@ kbd {
 .heart {
   animation: heart-in 0.3s cubic-bezier(0.3, 1.8, 0.5, 1);
 }
-.heart.empty {
+.heart.empty,
+.shield.empty {
   filter: grayscale(1) brightness(1.6);
   opacity: 0.55;
   animation: none;
@@ -1226,7 +1228,6 @@ kbd {
 }
 
 /* ───────────────────────── God view ───────────────────────── */
-body.god-mode #help,
 body.god-mode .hud-stats {
   opacity: 0.35;
 }
@@ -1269,7 +1270,15 @@ body.god-mode .hud-stats {
   display: block;
   white-space: nowrap;
   font-size: 12px;
+  line-height: 1.6;
   color: #495057;
+}
+.god-side header kbd {
+  padding: 0 4px;
+  font: 700 10px var(--round);
+  border: 1.5px solid #495057;
+  border-radius: 4px;
+  background: #fff8;
 }
 .god-eye {
   font-size: 28px;
@@ -1941,4 +1950,13 @@ body.touch .god-side kbd {
 .hud-btn-mail .hud-icon {
   filter: saturate(1.6) drop-shadow(1px 0 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink))
     drop-shadow(0 -1px 0 var(--ink));
+}
+
+/* The bottom help bar swaps to the god view keys while it's open. */
+.help-god,
+body.god-mode .help-play {
+  display: none;
+}
+body.god-mode .help-god {
+  display: inline;
 }

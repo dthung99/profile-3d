@@ -204,6 +204,11 @@ export class PlayerSim implements Hittable {
     this.setState('dead');
   }
 
+  /** Get `n` hearts back (not past full, not when dead). */
+  heal(n: number): void {
+    if (this.state !== 'dead') this.hp = Math.min(this.maxHp, this.hp + n);
+  }
+
   /** Stand up somewhere, full hearts. */
   revive(pos: Vec3, yaw: number): void {
     this.teleport(pos, yaw);
@@ -429,6 +434,7 @@ export class PlayerSim implements Hittable {
       damage: dmg,
       knockdown: knockdown || (crit && force >= 9),
       crit,
+      stun: this.mods.freeze, // Frost charm
     });
   }
 
@@ -620,16 +626,16 @@ export class PlayerSim implements Hittable {
   private applyHit(hit: HitInfo): void {
     this.pendingHit = null;
     if (this.state === 'dead') return;
-    if (this.mods.fireproof && (hit.attackerId === 'fire' || hit.attackerId === 'ground')) return;
-    if (this.mods.steady) hit = { ...hit, force: hit.force * 0.3, knockdown: false };
+    const steady = !!this.mods.steady;
     if (this.shieldReady) {
-      // Wizard hat: the hit bounces off.
-      this.shieldCooldown = P.shieldEvery;
+      // Wizard hat / stone crown: the hit bounces off.
+      this.shieldCooldown = steady ? P.shieldAfterHit : P.shieldEvery;
       this.shieldPopped = true;
       this.invuln = 0.5;
       return;
     }
     this.hp = Math.max(0, this.hp - Math.max(1, Math.round(hit.damage)));
+    if (steady) this.shieldCooldown = P.shieldAfterHit; // any hit restarts the refill
     if (this.hp <= 0) {
       this.vx = hit.dirX * hit.force;
       this.vz = hit.dirZ * hit.force;
@@ -638,6 +644,7 @@ export class PlayerSim implements Hittable {
       return;
     }
     this.invuln = P.invuln;
+    if (steady) return; // Stone crown: the heart goes, nothing else (no push, stun or knockdown)
     this.vx = hit.dirX * hit.force;
     this.vz = hit.dirZ * hit.force;
     this.vy = hit.knockdown ? P.knockLift : Math.max(this.vy, 0);
@@ -691,20 +698,8 @@ export class PlayerSim implements Hittable {
     // Moves pass through characters (the Crowd slides them apart), but you can land on one's head.
     if (!this.grounded && this.vy <= 0) this.standOnHead(p, m, dt);
     const next = { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z };
-    if (this.mods.waterWalk && this.state !== 'dead') this.walkOnWater(next);
     if (next.y < P.fallResetY) this.fallBack(next);
     this.body.setNextKinematicTranslation(next);
-  }
-
-  /** Tide pearl: the sea surface holds you like a floor. */
-  private walkOnWater(next: Vec3): void {
-    const stand = P.seaLevel + P.halfHeight + P.radius;
-    if (next.y > stand || this.vy > 0) return;
-    next.y = stand;
-    this.vy = 0;
-    this.grounded = true;
-    this.sinceGround = 0;
-    this.traction = 1;
   }
 
   /** Fell (into the sea, off a sky island): back to the last checkpoint. */
@@ -744,7 +739,6 @@ export class PlayerSim implements Hittable {
       m.y += Math.max(0, g.velocity.y) * dt; // going down, snap-to-ground follows
       m.z += g.velocity.z * dt;
     }
-    if (g.hurt && this.mods.fireproof) return; // Ember core: lava is just a hot floor
     if (g.bounce) {
       this.vy = g.bounce;
       this.sprung = true;

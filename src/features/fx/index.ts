@@ -13,6 +13,14 @@ const SLASH_LIFE = 0.2;
 const IMPACT_LIFE = 0.16;
 const SPARK_LIFE = 0.35;
 const SPARKS = 7;
+const FX_SOUNDS = {
+  freeze: [
+    { wave: 'triangle' as const, from: 1800, to: 2600, dur: 0.2, vol: 0.05 },
+    { from: 6000, to: 2500, dur: 0.15, vol: 0.04, noise: true },
+  ],
+  thaw: [{ from: 4000, to: 900, dur: 0.25, vol: 0.06, noise: true }],
+  zap: [{ wave: 'sawtooth' as const, from: 1400, to: 300, dur: 0.12, vol: 0.05 }],
+};
 const TEXT_LIFE = 0.9;
 
 interface Live {
@@ -53,6 +61,14 @@ export const fxFeature: Feature = {
     };
     sources.flash.material = mat('flash', '#fff6d5');
     sources.spark.material = mat('spark', '#ffd166');
+    const ice = {
+      flash: hidden(CreateSphere('fx-ice-flash', { diameter: 1, segments: 6 }, scene)),
+      shard: hidden(CreateBox('fx-ice-shard', { width: 0.07, height: 0.2, depth: 0.07 }, scene)),
+    };
+    ice.flash.material = mat('ice-flash', '#caf0f8');
+    ice.shard.material = mat('ice-shard', '#90e0ef');
+    const bolt = hidden(CreateBox('fx-bolt', { width: 0.07, height: 0.07, depth: 1 }, scene));
+    bolt.material = mat('bolt', '#fff3b0');
     const crescents = new Map<number, Mesh>();
     const crescent = (arc: number) => {
       const key = Math.round(arc * 20) / 20;
@@ -100,6 +116,71 @@ export const fxFeature: Feature = {
           if (k >= 1) give(key, m);
         },
       });
+    });
+
+    // Freeze / thaw: a pale flash and a few ice shards (pooled, like the sparks), plus a crack.
+    ctx.bus.on('fx.freeze', ({ x, y, z, thaw }) => {
+      ctx.sfx.play(...(thaw ? FX_SOUNDS.thaw : FX_SOUNDS.freeze));
+      const f = take('ice-flash', ice.flash);
+      f.position.set(x, y, z);
+      add('ice-flash', {
+        mesh: f,
+        life: IMPACT_LIFE,
+        tick: (k) => {
+          f.scaling.setAll(0.4 + k * (thaw ? 1.2 : 0.8));
+          f.visibility = 0.7 * (1 - k);
+          if (k >= 1) give('ice-flash', f);
+        },
+      });
+      const n = thaw ? 8 : 5;
+      for (let i = 0; i < n; i++) {
+        const s = take('ice-shard', ice.shard);
+        s.position.set(x, y, z);
+        const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+        const v = new Vector3(Math.cos(a), 0.8 + Math.random(), Math.sin(a)).scaleInPlace(thaw ? 4 : 2.5);
+        s.rotation.set(Math.random() * 3, a, Math.random() * 3);
+        add('ice-shard', {
+          mesh: s,
+          life: SPARK_LIFE * 1.4,
+          tick: (k, dt) => {
+            v.y -= 18 * dt;
+            s.position.addInPlace(v.scale(dt));
+            s.scaling.setAll(Math.max(0.01, 1 - k * k));
+            if (k >= 1) give('ice-shard', s);
+          },
+        });
+      }
+    });
+
+    // Thunder charm: a zigzag of 3 thin glowing sticks between two enemies, gone in 0.15 s.
+    ctx.bus.on('fx.zap', ({ from, to }) => {
+      ctx.sfx.play(...FX_SOUNDS.zap);
+      const pts = [new Vector3(from.x, from.y, from.z)];
+      for (const k of [1 / 3, 2 / 3]) {
+        pts.push(
+          new Vector3(
+            from.x + (to.x - from.x) * k + (Math.random() - 0.5) * 0.8,
+            from.y + (to.y - from.y) * k + (Math.random() - 0.5) * 0.8,
+            from.z + (to.z - from.z) * k + (Math.random() - 0.5) * 0.8,
+          ),
+        );
+      }
+      pts.push(new Vector3(to.x, to.y, to.z));
+      for (let i = 0; i < 3; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const s = take('bolt', bolt);
+        Vector3.CenterToRef(a, b, s.position);
+        s.scaling.set(1, 1, Vector3.Distance(a, b));
+        s.lookAt(b);
+        add('bolt', {
+          mesh: s,
+          life: 0.15,
+          tick: (k) => {
+            if (k >= 1) give('bolt', s);
+          },
+        });
+      }
     });
 
     ctx.bus.on('fx.impact', ({ x, y, z, power }) => {

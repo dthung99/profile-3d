@@ -214,7 +214,7 @@ class GodUi {
     const groups = new Map<string, Place[]>();
     for (const p of places) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
     this.side.innerHTML = `
-      <header><span class="god-eye">👁</span><div><b>God view</b><small>Move: arrows · right-drag · up/down: E / Q</small></div>
+      <header><span class="god-eye">👁</span><div><b>God view</b><small>Fly over the town and worlds</small></div>
         <button type="button" class="god-toggle" aria-expanded="false">📍 Places</button></header>
       <nav></nav>
       <footer>

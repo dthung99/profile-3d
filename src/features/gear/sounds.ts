@@ -28,6 +28,10 @@ export const SOUNDS = {
     { wave: 'sine', from: 120, to: 40, dur: 0.4, vol: 0.2 },
   ],
   zap: [{ wave: 'sawtooth', from: 1400, to: 300, dur: 0.22, vol: 0.06 }],
+  fireball: [
+    { wave: 'sawtooth', from: 300, to: 120, dur: 0.18, vol: 0.05 },
+    { from: 2500, to: 600, dur: 0.2, vol: 0.04, noise: true },
+  ],
   zapSmall: [{ wave: 'sawtooth', from: 2000, to: 800, dur: 0.1, vol: 0.04 }],
   frost: [
     { wave: 'triangle', from: 1800, to: 2600, dur: 0.25, vol: 0.06 },

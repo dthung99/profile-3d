@@ -69,7 +69,8 @@ export function buildWorlds(ctx: GameContext, b: Builder, town: Town): WorldsOut
             ? buildEmber(b, s, hazards, rand)
             : buildCanyon(b, s, hazards, rand);
     relics.add(s, w.relic);
-    for (const p of w.places) {
+    // God view lists only the entrance (the first place) of each world.
+    for (const p of w.places.slice(0, 1)) {
       out.places.push({
         id: `world-${s.id}-${out.places.length}`,
         label: p.label,

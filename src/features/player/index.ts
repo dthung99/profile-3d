@@ -1,5 +1,5 @@
 import type { Feature, Vec3 } from '../../engine/index.ts';
-import '../../contracts/game.ts';
+import { worldAt } from '../../contracts/game.ts';
 import { CAMERA_TILT_SPEED, CAMERA_TURN_SPEED, PLAYER_BINDINGS } from './bindings.ts';
 import { NO_INPUT, type PlayerInput } from './input.ts';
 import { PlayerControls } from './PlayerControls.ts';
@@ -7,6 +7,7 @@ import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
 import { CHARACTER_MODEL, characterModel, DEFAULT_CHARACTER, PlayerView } from './PlayerView.ts';
 import { SOUNDS } from './sounds.ts';
 import { StaminaBar } from './staminaBar.ts';
+import { charms } from './charms.ts';
 
 export { PLAYER_BINDINGS, type PlayerAction } from './bindings.ts';
 export { NO_INPUT, type PlayerInput } from './input.ts';
@@ -89,6 +90,8 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       ctx.bus.on('player.checkpoint', (at) => {
         me.sim.checkpoint = { ...at };
       });
+      ctx.bus.on('player.heal', ({ amount }) => me.sim.heal(amount));
+      charms(ctx, me.sim);
       ctx.bus.on('player.impulse', ({ x, y, z, hold }) => me.sim.impulse(x, y, z, hold));
       /** Standing height at (x, z), 1 m if there is no ground. */
       const groundY = (x: number, z: number) => me.sim.groundAt(x, z) ?? 1;
@@ -96,14 +99,28 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       let lastHp = -1;
       let lastMax = -1;
       let lastShield = false;
+      let lastHas = false;
       let wasDead = false;
       let lastStamina: number | null = null;
       let wasDashing = false;
       let lastState = '';
       let movePower = 1;
+      // Leaving a world forgets its flags: next time you start it from the entrance, and a fall
+      // in town no longer throws you back into it.
+      const spawn = { ...me.sim.checkpoint };
+      let inWorld: string | null = null;
       ctx.sim.addSystem((dt) => {
         for (const p of players) p.sim.step(p.input(), dt);
         const s = me.sim;
+        const pos = s.position();
+        const world = worldAt(ctx.state.get('worldZones') ?? [], pos.x, pos.z)?.id ?? null;
+        if (world !== inWorld) {
+          if (inWorld) {
+            ctx.save.set(`checkpoint.${inWorld}`, null);
+            s.checkpoint = { ...spawn };
+          }
+          inWorld = world;
+        }
         if (s.fellBack) {
           s.fellBack = false;
           ctx.bus.emit('player.fell', { ...s.checkpoint });
@@ -199,7 +216,9 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
           ctx.sfx.play(...SOUNDS.shield);
         }
         const shield = s.shieldReady;
-        if (s.hp !== lastHp || s.maxHp !== lastMax || shield !== lastShield) {
+        me.view.setShield(shield);
+        const hasShield = (s.mods.shield ?? 0) > 0;
+        if (s.hp !== lastHp || s.maxHp !== lastMax || shield !== lastShield || hasShield !== lastHas) {
           if (s.hp < lastHp && s.hp > 0) {
             ctx.sfx.play(...SOUNDS.hurt);
             ctx.camera.shake(0.25); // only when you get hurt, never when you hit
@@ -207,7 +226,8 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
           lastHp = s.hp;
           lastMax = s.maxHp;
           lastShield = shield;
-          ctx.state.set('hearts', { hp: s.hp, max: s.maxHp, shield });
+          lastHas = hasShield;
+          ctx.state.set('hearts', { hp: s.hp, max: s.maxHp, shield, hasShield });
         }
         const dead = s.state === 'dead';
         if (dead && !wasDead) {
@@ -234,10 +254,15 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       });
       // Hearts in the HUD; the wings' energy is a bar at the bottom.
       const hearts = ctx.hud.stat('hearts', 0);
-      ctx.state.watch('hearts', ({ hp, max, shield }) => {
+      ctx.state.watch('hearts', ({ hp, max, shield, hasShield }) => {
         const full = '<i class="heart"></i>'.repeat(hp);
         const empty = '<i class="heart empty"></i>'.repeat(Math.max(0, max - hp));
-        hearts.innerHTML = `${full}${empty}${shield ? '<i class="shield" title="Shield ready"></i>' : ''}`;
+        const shieldIcon = shield
+          ? '<i class="shield" title="Shield ready"></i>'
+          : hasShield
+            ? '<i class="shield empty" title="Shield refilling"></i>'
+            : '';
+        hearts.innerHTML = `${full}${empty}${shieldIcon}`;
       });
       // Controls help at the bottom: × hides it, ⚙️ brings it back.
       const showHelp = (on: boolean) => {

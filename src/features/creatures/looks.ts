@@ -2,6 +2,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import type { Scene } from '@babylonjs/core/scene';
 import type { CreatureKind, CreatureSkin } from '../../contracts/game.ts';
 import { buildPart, shapeMesh } from '../../engine/index.ts';
@@ -45,6 +46,24 @@ export class Looks {
   /** A flyer's wing (left; mirror it for the right), flapped by the creature. */
   wing(skin: CreatureSkin): Mesh {
     return this.get(`wing:${skin}`, () => paint(shapeMesh(this.scene, 'w', WING), SKINS[skin].accent));
+  }
+
+  /** A frozen enemy's ice block: a 1 m see-through cube, sized per creature. */
+  ice(): Mesh {
+    let m = this.cache.get('ice');
+    if (!m) {
+      m = CreateBox('creature-ice', { size: 1 }, this.scene);
+      const mat = new StandardMaterial('creature-ice', this.scene);
+      mat.diffuseColor = new Color3(0.7, 0.9, 1);
+      mat.emissiveColor = new Color3(0.25, 0.45, 0.6);
+      mat.specularColor = new Color3(1, 1, 1);
+      mat.alpha = 0.45;
+      m.material = mat;
+      m.isPickable = false;
+      m.setEnabled(false);
+      this.cache.set('ice', m);
+    }
+    return m;
   }
 
   private get(key: string, make: () => Mesh | Mesh[]): Mesh {

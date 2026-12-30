@@ -1,6 +1,6 @@
 import type { Feature, Lighting } from '../../engine/index.ts';
 import { PROFILE, type Profile } from '../../content/profile.ts';
-import { ALL_CITY_MODELS, buildCity } from './build.ts';
+import { ALL_CITY_MODELS, buildCity, FOUNTAIN } from './build.ts';
 import { createGlow, DoorRing } from './DoorRing.ts';
 import { buildInterior, INDOOR_LIGHT, INDOOR_VIEW, INTERIOR_MODELS } from './interiors.ts';
 import { Builder } from './kit.ts';
@@ -338,6 +338,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       let routed = false;
 
       let t = 0;
+      let healIn = 0;
       ctx.onFrame((_alpha, dt) => {
         t += dt;
         // First frame: the player exists now, so a shared link can put them in place.
@@ -352,6 +353,20 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
         for (const c of city.clouds) {
           c.position.x += dt * 0.8;
           if (c.position.x > 80) c.position.x -= 160;
+        }
+        // The fountain: its heart bobs, and standing by it heals a heart every second.
+        const f = city.fountain;
+        f.heart.rotation.y = t * 1.6;
+        f.heart.position.y = 2.5 + Math.sin(t * 2) * 0.12;
+        healIn -= dt;
+        const me = ctx.actor.get()?.position();
+        const hearts = ctx.state.get('hearts');
+        if (me && hearts && hearts.hp > 0 && hearts.hp < hearts.max && healIn <= 0) {
+          if (Math.hypot(me.x - f.x, me.z - f.z) < FOUNTAIN.healRange && me.y < 4) {
+            healIn = 1;
+            ctx.bus.emit('player.heal', { amount: 1 });
+            ctx.bus.emit('fx.text', { x: me.x, y: me.y + 2, z: me.z, text: '+❤️', color: '#ff4d6d' });
+          }
         }
         for (const m of city.spinners) {
           m.rotation.y = t * 1.5;

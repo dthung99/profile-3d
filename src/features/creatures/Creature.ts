@@ -14,6 +14,9 @@ import {
 import { ENEMY_PREFIX, type CreatureKind, type CreatureSpawn } from '../../contracts/game.ts';
 import type { Looks } from './looks.ts';
 
+/** Seconds after a freeze ends before the same enemy can freeze again. */
+const FREEZE_COOLDOWN = 3;
+
 interface Stats {
   hp: number;
   coins: number;
@@ -66,6 +69,8 @@ export class Creature implements Hittable {
   crits = 0;
   onHurt: () => void = () => {};
   onDeath: () => void = () => {};
+  /** Froze (true) or thawed (false), for the ice burst. */
+  onFreeze: (on: boolean) => void = () => {};
 
   private x: number;
   private y: number;
@@ -83,6 +88,10 @@ export class Creature implements Hittable {
   private hitDone = false;
   private squash = 0;
   private stun = 0;
+  /** After a freeze, a while before the next can land (no freezing a boss forever). */
+  private thaw = 0;
+  private ice: InstancedMesh | null = null;
+  private readonly looks: Looks;
   private readonly body: RigidBody;
   private readonly collider: Collider;
   private readonly mesh: InstancedMesh;
@@ -98,6 +107,7 @@ export class Creature implements Hittable {
     this.x = spawn.x;
     this.y = spawn.y;
     this.z = spawn.z;
+    this.looks = looks;
     this.root = new TransformNode(`creature-${spawn.id}`, scene);
     this.mesh = looks.body(spawn.kind, spawn.skin).createInstance(`c-${spawn.id}`);
     this.mesh.parent = this.root;
@@ -159,19 +169,37 @@ export class Creature implements Hittable {
     this.onHurt();
     if (this.hp <= 0) {
       this.mode = 'dead';
+      this.frozen(false, true);
       this.deadFor = 0;
       this.collider.setEnabled(false);
       this.onDeath();
       return;
     }
-    if (hit.stun) {
+    if (hit.stun && this.thaw <= 0) {
       this.stun = hit.stun;
+      this.thaw = hit.stun + FREEZE_COOLDOWN;
       this.mode = 'stunned';
+      this.frozen(true);
+    } else if (this.mode === 'stunned') {
+      // Still frozen: the hit lands, the ice holds.
     } else if (this.spawn.kind !== 'guardian' && this.mode !== 'dash') {
       // Stagger a moment, then turn on you.
       this.mode = 'recover';
       this.timer = 0.4;
     }
+  }
+
+  /** Show or hide the ice block around the creature. */
+  private frozen(on: boolean, quiet = false): void {
+    if (on !== !!this.ice?.isEnabled() && !quiet) this.onFreeze(on);
+    if (on && !this.ice) {
+      this.ice = this.looks.ice().createInstance(`ice-${this.id}`);
+      this.ice.parent = this.root;
+      const k = 1 / this.stats.scale; // the root is scaled; the block is sized in meters
+      this.ice.scaling.set(this.radius * 2.6 * k, this.halfHeight * 2.3 * k, this.radius * 2.6 * k);
+      this.ice.position.y = this.halfHeight * k;
+    }
+    this.ice?.setEnabled(on);
   }
 
   setActive(on: boolean): void {
@@ -207,10 +235,14 @@ export class Creature implements Hittable {
       (s.kind === 'flyer' ? level > -14 && level < 3 : Math.abs(level) < (s.kind === 'shooter' ? 9 : 3.5));
     this.cool -= dt;
     this.timer -= dt;
+    this.thaw -= dt;
 
     if (this.mode === 'stunned') {
       this.stun -= dt;
-      if (this.stun <= 0) this.mode = 'idle';
+      if (this.stun <= 0) {
+        this.mode = 'idle';
+        this.frozen(false);
+      }
       this.slide(dt, 0);
       return;
     }

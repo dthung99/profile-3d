@@ -20,4 +20,4 @@ export { State, Bus, type GameState, type GameEvents } from './State.ts';
 export { Save } from './Save.ts';
 export { Sfx, type Tone } from './Sfx.ts';
 export { Hud, type HudButton, type Setting } from './ui/Hud.ts';
-export { buildPart, shapeMesh, type ShapePart, type ShapeMesh } from './Shapes.ts';
+export { buildPart, heartMesh, shapeMesh, type ShapePart, type ShapeMesh } from './Shapes.ts';

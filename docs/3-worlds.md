@@ -202,9 +202,9 @@ Clear the guardian → the relic appears on its shrine.
 Each relic is a found-only gear item, equipped on pickup (old saves get it on load):
 
 - **Sky Isles → Wings**: fly and glide.
-- **Frost Bay → Tide pearl** (`waterWalk`): the sea surface holds you; walk and run on water.
-- **Ember Crater → Ember core** (`fireproof`): lava and fire vents don't hurt; lava is a plain floor.
-- **Stone Canyon → Stone heart** (`hearts +2`, `steady`): hits push you 30% as far and never knock you down.
+- **Frost Bay → Frost charm** (`freeze`): every hit you land (fists, weapons, dash, air hits, pets) freezes the enemy in an ice block for 1.5 s; the same enemy can't refreeze for 3 s after. Replaced the Frost staff (owners got their coins and badges back) and the earlier Tide pearl.
+- **Ember Crater → Ember sprite** (companion): a flying flame that shoots a fireball at the nearest enemy every 1 s (10 m, 1 damage); hit enemies burn for 2 s (0.5 per second). The AI drone lost its zap and is now the guide only (points to unread rings).
+- **Stone Canyon → Stone crown** (head slot; `hearts +1`, `shield`, `steady`): a stone shield blocks a hit and refills 6 s after your last hit; hits that get through take a heart but never push, stun or knock you down.
 
 Blender designs (scenes "Creatures" and "WorldProps") are exported as primitive tables
 (`src/features/creatures/shapes.ts`, `src/features/city/worlds/props.ts`; format in

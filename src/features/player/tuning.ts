@@ -70,6 +70,7 @@ export const PLAYER = {
   hearts: 5,
   invuln: 1.2, // seconds of blinking after a hit
   shieldEvery: 10, // wizard hat
+  shieldAfterHit: 6, // stone crown: refills this long after your last hit
   regenEvery: 12, // heart amulet: seconds per heart
   glideFall: 2.2, // cape: max fall speed
   flySpeed: 7, // wings: climb speed

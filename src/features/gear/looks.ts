@@ -7,7 +7,18 @@ import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
-import type { Models } from '../../engine/index.ts';
+import { shapeMesh, type Models, type ShapeMesh } from '../../engine/index.ts';
+import { PHOENIX, WING_HINGE, type PhoenixColor } from './phoenix.ts';
+
+/** The phoenix's colors (the Blender slots). */
+const PHOENIX_COLORS: Record<PhoenixColor, string> = {
+  hot: '#e85d04',
+  flame: '#f48c06',
+  gold: '#ffba08',
+  beak: '#ffd166',
+  eye: '#ffffff',
+  pupil: '#1b1b1b',
+};
 
 /** KayKit weapons (made for the characters' hand slot). */
 export const WEAPON_MODELS = {
@@ -206,7 +217,6 @@ export class Looks {
         build: () => this.boomerang(),
       },
       'magic-wand': { attach: 'hand', build: () => this.held(WEAPON_MODELS.wand, 0.5, 0.25) },
-      'frost-staff': { attach: 'hand', build: () => this.held(WEAPON_MODELS.staff, 1.25, 0.45) },
       'grappling-hook': {
         attach: 'hand',
         build: () => {
@@ -257,30 +267,109 @@ export class Looks {
           return n;
         },
       },
-      'stone-heart': {
-        attach: 'chest',
+      'stone-crown': {
+        attach: 'head',
         build: () => {
-          const n = k.node('stone-heart');
-          k.box(n, 0.13, 0.13, 0.06, '#8d6e63', { y: -0.05, z: 0.27, rz: Math.PI / 4 });
-          k.box(n, 0.06, 0.06, 0.03, '#ffd166', { y: -0.05, z: 0.31, rz: Math.PI / 4 }, true);
+          // Bold and readable from the camera: a gold band, canyon stones, tall glowing crystal
+          // points and a big amber gem in front. Turns slowly so it catches the eye.
+          const n = k.node('stone-crown');
+          const spin = k.node('stone-crown-spin');
+          spin.parent = n;
+          const R = 0.36;
+          k.cyl(spin, 0.1, R * 2 + 0.08, R * 2 + 0.12, '#ffd166', { y: HEAD + 0.02 });
+          k.cyl(spin, 0.05, R * 2 + 0.14, R * 2 + 0.14, '#7a4b3a', { y: HEAD - 0.04 });
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const x = Math.sin(a) * R;
+            const z = Math.cos(a) * R;
+            k.box(spin, 0.15, 0.14, 0.1, '#c08552', { x, y: HEAD + 0.12, z, ry: a });
+            const ax = Math.sin(a + Math.PI / 6) * R;
+            const az = Math.cos(a + Math.PI / 6) * R;
+            k.cyl(spin, 0.36, 0, 0.13, i % 2 ? '#c77dff' : '#e0aaff', { x: ax, y: HEAD + 0.24, z: az }, true);
+          }
+          k.box(spin, 0.18, 0.18, 0.06, '#ffba08', { y: HEAD + 0.13, z: R + 0.07, rz: Math.PI / 4 }, true);
+          const scene = n.getScene();
+          const turn = scene.onBeforeRenderObservable.add(() => {
+            spin.rotation.y += scene.getEngine().getDeltaTime() * 0.0006;
+          });
+          n.onDisposeObservable.add(() => scene.onBeforeRenderObservable.remove(turn));
           return n;
         },
       },
-      'tide-pearl': {
+      'thunder-charm': {
         attach: 'chest',
         build: () => {
-          const n = k.node('tide-pearl');
-          k.ring(n, 0.1, 0.025, '#caf0f8', { y: -0.05, z: 0.26, rx: Math.PI / 2 });
-          k.ball(n, 0.09, '#48cae4', { y: -0.05, z: 0.27 }, true);
+          // A yellow lightning bolt badge.
+          const n = k.node('thunder-charm');
+          k.box(n, 0.07, 0.2, 0.04, '#ffd60a', { x: 0.03, y: 0.04, z: 0.29, rz: -0.5 }, true);
+          k.box(n, 0.16, 0.05, 0.04, '#ffd60a', { y: -0.04, z: 0.29, rz: 0.2 }, true);
+          k.box(n, 0.07, 0.2, 0.04, '#ffd60a', { x: -0.03, y: -0.12, z: 0.29, rz: -0.5 }, true);
           return n;
         },
       },
-      'ember-core': {
+      'thorn-charm': {
         attach: 'chest',
         build: () => {
-          const n = k.node('ember-core');
-          k.ball(n, 0.12, '#9d0208', { y: -0.05, z: 0.27 });
-          k.ball(n, 0.07, '#ffba08', { y: -0.05, z: 0.32 }, true);
+          // A round cactus with spikes.
+          const n = k.node('thorn-charm');
+          k.ball(n, 0.16, '#80b918', { y: -0.04, z: 0.29 });
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            k.box(n, 0.03, 0.08, 0.03, '#f1f7d4', {
+              x: Math.cos(a) * 0.1,
+              y: -0.04 + Math.sin(a) * 0.1,
+              z: 0.3,
+              rz: a - Math.PI / 2,
+            });
+          }
+          return n;
+        },
+      },
+      'vampire-fang': {
+        attach: 'chest',
+        build: () => {
+          // Two white fangs hanging from a red drop.
+          const n = k.node('vampire-fang');
+          k.ball(n, 0.12, '#c1121f', { y: 0, z: 0.29 }, true);
+          for (const x of [-0.04, 0.04]) k.cyl(n, 0.12, 0.045, 0, '#fdfcdc', { x, y: -0.11, z: 0.29 });
+          return n;
+        },
+      },
+      'frost-hands': {
+        attach: 'hands',
+        build: () => {
+          // An ice cuff on each wrist: a bright ring with four ice spikes sticking out of the hand.
+          const n = k.node('frost-hands');
+          k.ring(n, 0.3, 0.06, '#caf0f8', {}, true);
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+            k.cyl(
+              n,
+              0.18,
+              0,
+              0.07,
+              '#48cae4',
+              { x: Math.cos(a) * 0.17, z: Math.sin(a) * 0.17, rz: -Math.cos(a) * 1.1, rx: Math.sin(a) * 1.1 },
+              true,
+            );
+          }
+          return n;
+        },
+      },
+      'frost-charm': {
+        attach: 'chest',
+        build: () => {
+          // A big glowing snowflake on the chest: six arms with tips around an ice core.
+          const n = k.node('frost-charm');
+          for (const rz of [0, Math.PI / 3, -Math.PI / 3]) {
+            k.box(n, 0.42, 0.05, 0.04, '#caf0f8', { y: -0.04, z: 0.29, rz }, true);
+            for (const s of [-1, 1]) {
+              const x = Math.cos(rz) * 0.17 * s;
+              const y = -0.04 + Math.sin(rz) * 0.17 * s;
+              k.box(n, 0.08, 0.08, 0.03, '#90e0ef', { x, y, z: 0.3, rz: Math.PI / 4 }, true);
+            }
+          }
+          k.ball(n, 0.12, '#48cae4', { y: -0.04, z: 0.31 }, true);
           return n;
         },
       },
@@ -300,7 +389,7 @@ export class Looks {
   }
 
   /** Companions: built at the origin, +z forward, ground at y = 0. */
-  companion(kind: 'cat' | 'drone' | 'bug'): TransformNode {
+  companion(kind: 'cat' | 'drone' | 'bug' | 'sprite'): TransformNode {
     const k = this.k;
     const n = k.node(`companion-${kind}`);
     if (kind === 'cat') {
@@ -325,6 +414,24 @@ export class Looks {
       ] as const) {
         k.box(n, 0.05, 0.04, 0.2, '#adb5bd', { x: x * 0.2, z: z * 0.2, ry: Math.PI / 4 });
         k.cyl(n, 0.02, 0.26, 0.26, '#ced4da', { x: x * 0.28, y: 0.06, z: z * 0.28 });
+      }
+    } else if (kind === 'sprite') {
+      // A phoenix chick (designed in Blender, phoenix.ts); its wings flap (companions.ts).
+      const part = (parent: TransformNode, meshes: Partial<Record<PhoenixColor, ShapeMesh>>) => {
+        for (const [color, shape] of Object.entries(meshes) as [PhoenixColor, ShapeMesh][]) {
+          const m = shapeMesh(k.scene, 'phoenix', shape);
+          m.convertToFlatShadedMesh();
+          m.material = k.mat(PHOENIX_COLORS[color], color !== 'eye' && color !== 'pupil');
+          m.parent = parent;
+          m.isPickable = false;
+        }
+      };
+      part(n, PHOENIX.body);
+      for (const s of [-1, 1]) {
+        const wing = k.node(s < 0 ? 'wing-L' : 'wing-R');
+        wing.parent = n;
+        wing.position.set(s * WING_HINGE.x, WING_HINGE.y, 0);
+        part(wing, s < 0 ? PHOENIX.wingL : PHOENIX.wingR);
       }
     } else {
       const greens = ['#80b918', '#55a630', '#2b9348'];

@@ -4,7 +4,7 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
-import type { Vec3 } from '../../engine/index.ts';
+import { heartMesh, type Vec3 } from '../../engine/index.ts';
 
 interface Coin {
   mesh: InstancedMesh;
@@ -19,10 +19,21 @@ interface Coin {
   /** Flying to a collector. */
   homing: boolean;
   floor: number;
+  /** A heart (heals one) instead of a coin: only a hurt player picks it up. */
+  heart: boolean;
+}
+
+/** Someone that picks up loot: coins within `radius`, hearts only when `hearts` is set. */
+export interface Collector {
+  p: Vec3;
+  radius: number;
+  hearts?: boolean;
 }
 
 const GRAVITY = 18;
-const LIFETIME = 90;
+/** Seconds a coin or heart lies around before it vanishes (it blinks for the last BLINK). */
+const LIFETIME = 20;
+const BLINK = 4;
 const PICKUP = 1.2;
 
 /** Coins that pop out of things, bounce, spin and fly to whoever collects them. */
@@ -30,6 +41,7 @@ export class Loot {
   private readonly coins: Coin[] = [];
   private readonly base: Mesh;
   private readonly big: Mesh;
+  private readonly heartBase: Mesh;
   private t = 0;
 
   /** Top of whatever is below (x, y, z), or null over the void (see gear/index). */
@@ -51,10 +63,39 @@ export class Loot {
     this.big.scaling.setAll(1.6);
     this.big.bakeCurrentTransformIntoVertices();
     this.big.setEnabled(false);
+    const pink = new StandardMaterial('loot-heart', scene);
+    pink.diffuseColor = Color3.FromHexString('#ff4d6d');
+    pink.emissiveColor = Color3.FromHexString('#ff4d6d').scale(0.45);
+    pink.specularColor = Color3.Black();
+    this.heartBase = heartMesh(scene, 'loot-heart', 0.42);
+    this.heartBase.material = pink;
+    this.heartBase.isPickable = false;
+    this.heartBase.setEnabled(false);
   }
 
   get count(): number {
     return this.coins.length;
+  }
+
+  /** Pop a heart out at p. */
+  dropHeart(p: Vec3): void {
+    const a = Math.random() * Math.PI * 2;
+    const mesh = this.heartBase.createInstance('loot-heart-i');
+    mesh.isPickable = false;
+    this.coins.push({
+      mesh,
+      x: p.x,
+      y: p.y + 0.5,
+      z: p.z,
+      vx: Math.cos(a) * 1.5,
+      vy: 6,
+      vz: Math.sin(a) * 1.5,
+      value: 1,
+      age: 0,
+      homing: false,
+      floor: 0.2,
+      heart: true,
+    });
   }
 
   /** Pop `value` coins out at p (5-coins for big amounts). */
@@ -79,6 +120,7 @@ export class Loot {
         age: 0,
         homing: false,
         floor: 0.2,
+        heart: false,
       });
     }
   }
@@ -89,7 +131,7 @@ export class Loot {
     let bd = range;
     for (const c of this.coins) {
       const d = Math.hypot(c.x - p.x, c.z - p.z);
-      if (d < bd && c.age > 0.4) {
+      if (d < bd && c.age > 0.4 && !c.heart) {
         bd = d;
         best = c;
       }
@@ -99,9 +141,9 @@ export class Loot {
 
   /**
    * Move coins; those within `radius` of a collector fly to it and count.
-   * Returns the coins collected (value) this frame.
+   * Picked hearts go to `onHeart`.
    */
-  update(dt: number, collectors: { p: Vec3; radius: number }[], onPick: (value: number) => void): void {
+  update(dt: number, collectors: Collector[], onPick: (value: number) => void, onHeart: () => void = () => {}): void {
     this.t += dt;
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i]!;
@@ -109,6 +151,7 @@ export class Loot {
       let target: Vec3 | null = null;
       if (c.age > 0.5) {
         for (const col of collectors) {
+          if (c.heart && !col.hearts) continue;
           if (Math.hypot(c.x - col.p.x, c.z - col.p.z) < Math.max(PICKUP, col.radius) && Math.abs(c.y - col.p.y) < 3) {
             target = col.p;
             c.homing = true;
@@ -122,7 +165,8 @@ export class Loot {
         const dz = target.z - c.z;
         const d = Math.hypot(dx, dy, dz);
         if (d < 0.5) {
-          onPick(c.value);
+          if (c.heart) onHeart();
+          else onPick(c.value);
           c.mesh.dispose();
           this.coins.splice(i, 1);
           continue;
@@ -152,9 +196,10 @@ export class Loot {
         this.coins.splice(i, 1);
         continue;
       }
+      c.mesh.isVisible = c.age < LIFETIME - BLINK || Math.sin(c.age * 18) > 0;
       const bob = c.vy === 0 && !c.homing ? Math.sin(this.t * 3 + i) * 0.06 + 0.12 : 0;
       c.mesh.position.set(c.x, c.y + bob, c.z);
-      c.mesh.rotation.y = this.t * 4 + i;
+      c.mesh.rotation.y = c.heart ? this.t * 2 : this.t * 4 + i;
     }
   }
 
@@ -162,7 +207,7 @@ export class Loot {
   grab(p: Vec3, r: number, onPick: (value: number) => void): void {
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i]!;
-      if (Math.hypot(c.x - p.x, c.z - p.z) > r || Math.abs(c.y - p.y) > 2) continue;
+      if (c.heart || Math.hypot(c.x - p.x, c.z - p.z) > r || Math.abs(c.y - p.y) > 2) continue;
       onPick(c.value);
       c.mesh.dispose();
       this.coins.splice(i, 1);

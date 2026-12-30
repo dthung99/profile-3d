@@ -3,6 +3,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { lerpAngle, type Models } from '../../engine/index.ts';
 import type { PlayerSnapshot, PlayerState } from './PlayerSim.ts';
@@ -25,6 +27,8 @@ export const characterModel = (name: string) => `kaykit-adventurers/${name}.glb`
 export const CHARACTER_MODEL = characterModel(DEFAULT_CHARACTER);
 /** Model height vs. the capsule: the Mage's hat pokes well above it. */
 const modelHeight = (name: string) => HEIGHT * (name === 'Mage' ? 1.3 : 1.12);
+/** Hats sit on top of the character's own headgear: the Mage's tall hat, the Knight's helmet… (m). */
+const HAT_LIFT: Record<string, number> = { Mage: 0.42, Knight: 0.12, Barbarian: 0.08 };
 
 /**
  * Which clip each state plays. `fit` stretches a one-shot clip over that many seconds,
@@ -57,6 +61,8 @@ const ATTACH: Record<string, string[]> = {
   back: ['chest'],
   chest: ['chest'],
   hand: ['handslot.r'],
+  /** Both hands (the Frost charm's icy glow). */
+  hands: ['handslot.l', 'handslot.r'],
   feet: ['foot.l', 'foot.r'],
 };
 function clipFor(s: PlayerSnapshot & { weaponTime: number }): Clip {
@@ -128,6 +134,10 @@ export class PlayerView {
   weaponTime = 0.4;
   /** Seconds left of the blue shield flash. */
   private shieldFlash = 0;
+  /** See-through bubble while the shield is ready (made the first time it's needed). */
+  private bubble: Mesh | null = null;
+  private bubbleMat: StandardMaterial | null = null;
+  private shieldOn = false;
 
   constructor(scene: Scene, models: Models, id: string, color: string) {
     this.root = new TransformNode(`player-${id}`, scene);
@@ -151,7 +161,13 @@ export class PlayerView {
     this.current = null;
     for (const g of this.clips.values()) g.dispose();
     this.clips.clear();
-    this.model?.dispose(false, true);
+    // Skeletons aren't freed with their meshes: drop the old character's, or each swap leaks one
+    // that is still computed every frame.
+    const oldSkeletons = new Set(this.model?.getChildMeshes(false).map((m) => m.skeleton) ?? []);
+    // Keep materials: worn items and the model share them with the shop, the town and other
+    // characters (disposing them made every swap rebuild shaders and leak). Our own clones go below.
+    this.model?.dispose(false, false);
+    for (const k of oldSkeletons) k?.dispose();
     for (const m of this.mats) m.dispose();
     this.mats.length = 0;
     this.bones.clear();
@@ -181,7 +197,9 @@ export class PlayerView {
     }
     this.entries++; // restart the current state's clip
     this.play({ clip: 'Idle', loop: true }, this.entries);
-    for (const [slot, w] of this.worn) this.equip(slot, w.make, w.raw);
+    // Over a copy: equip() deletes and re-adds the slot, and a Map visits re-added keys again
+    // (iterating `worn` itself never ended: the page froze on every outfit change).
+    for (const [slot, w] of [...this.worn]) this.equip(slot, w.make, w.raw);
   }
 
   /** Start a clip when the state (or combo hit) changes; looping clips just update their speed. */
@@ -203,7 +221,7 @@ export class PlayerView {
    * `raw` = the item is made for the rig (KayKit weapons): put it on the bone as-is.
    */
   equip(slot: string, make: (() => TransformNode) | null, raw = false): void {
-    for (const n of this.equipped.get(slot) ?? []) n.dispose(false, true);
+    for (const n of this.equipped.get(slot) ?? []) n.dispose(false, false); // shared materials stay
     this.equipped.delete(slot);
     this.worn.delete(slot);
     if (!make) return;
@@ -230,6 +248,7 @@ export class PlayerView {
         local.decompose(holder.scaling, holder.rotationQuaternion, holder.position);
       }
       item.parent = holder;
+      if (slot === 'head') item.position.y += HAT_LIFT[this.character] ?? 0;
       for (const m of item.getChildMeshes(false)) {
         m.isPickable = false;
         m.alwaysSelectAsActiveMesh = true;
@@ -242,6 +261,28 @@ export class PlayerView {
   /** Blue flash: the shield blocked a hit. */
   flashShield(): void {
     this.shieldFlash = 0.3;
+  }
+
+  /** Show the shield bubble while the shield is ready; it bursts when a hit takes it. */
+  setShield(ready: boolean): void {
+    if (ready === this.shieldOn && !(this.shieldFlash > 0)) return;
+    this.shieldOn = ready;
+    if (!this.bubble) {
+      if (!ready) return;
+      const scene = this.root.getScene();
+      this.bubble = CreateSphere(`shield-${this.id}`, { diameter: 1, segments: 12 }, scene);
+      this.bubble.scaling.set(HEIGHT * 0.85, HEIGHT * 1.15, HEIGHT * 0.85);
+      this.bubble.parent = this.root;
+      this.bubble.isPickable = false;
+      const m = (this.bubbleMat = new StandardMaterial(`shield-${this.id}`, scene));
+      m.diffuseColor = new Color3(0, 0, 0);
+      m.specularColor = new Color3(0.6, 0.8, 1);
+      m.emissiveColor = new Color3(0.35, 0.65, 1);
+      m.alpha = 0.18;
+      m.backFaceCulling = false;
+      this.bubble.material = m;
+    }
+    this.bubble.setEnabled(ready || this.shieldFlash > 0);
   }
 
   /** Draw the state between the last two ticks (alpha 0..1) for smooth motion at any FPS. */
@@ -273,13 +314,22 @@ export class PlayerView {
     const color =
       this.shieldFlash > 0 ? SHIELD : flash ? HURT : charge > 0 ? CHARGE.scale(0.25 + 0.75 * charge) : BLACK;
     for (const m of this.mats) m.emissiveColor = color;
+    // Shield bubble: steady while ready; when a hit pops it, it swells and fades out.
+    if (this.bubble && this.bubbleMat) {
+      const pop = this.shieldFlash / 0.3; // 1 → 0 over the burst
+      const k = pop > 0 ? 1 + (1 - pop) * 0.35 : 1;
+      this.bubble.scaling.set(HEIGHT * 0.85 * k, HEIGHT * 1.15 * k, HEIGHT * 0.85 * k);
+      this.bubbleMat.alpha = pop > 0 ? 0.45 * pop : 0.18;
+      this.bubble.setEnabled(this.shieldOn || pop > 0);
+    }
     // Blink while you can't be hurt.
     this.root.setEnabled(!s.blink || Math.floor(performance.now() / 90) % 2 === 0);
   }
 
   dispose(): void {
     for (const g of this.clips.values()) g.dispose();
-    this.root.dispose(false, true);
+    this.root.dispose(false, false);
     for (const m of this.mats) m.dispose();
+    this.bubbleMat?.dispose();
   }
 }

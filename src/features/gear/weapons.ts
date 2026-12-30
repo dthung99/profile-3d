@@ -22,6 +22,10 @@ interface Shot {
   back: boolean;
   kind: 'bolt' | 'boomerang' | 'zap';
   hit: Set<string>;
+  /** A companion's shot (the phoenix's fireball): burns, but never freezes (the Frost charm is yours). */
+  pet?: boolean;
+  /** Called for each target the shot hits (the ember sprite sets it on fire). */
+  onHit?: (t: Hittable) => void;
 }
 
 /** Hit shapes for hand items: one target, a cone, a circle, bolts, a boomerang, a hook. */
@@ -112,6 +116,18 @@ export class Weapons {
     this.ctx.sfx.play(...SOUNDS.zapSmall);
   }
 
+  /** Ember sprite: a fireball at `to`; `onHit` gets the target it lands on. */
+  fireball(from: Vec3, to: Vec3, onHit: (t: Hittable) => void): void {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const d = Math.hypot(dx, dz) || 1;
+    this.shoot('zap', from, dx / d, dz / d, 18, d + 1, 1, this.looks.orb('#f48c06', 0.26));
+    const shot = this.shots[this.shots.length - 1]!;
+    shot.onHit = onHit;
+    shot.pet = true;
+    this.ctx.sfx.play(...SOUNDS.fireball);
+  }
+
   update(dt: number): void {
     const me = this.ctx.actor.get();
     const hits = this.ctx.sim.hits;
@@ -148,9 +164,10 @@ export class Weapons {
           { x: s.x - s.dx, y: s.y, z: s.z - s.dz },
           s.damage,
           4,
-          undefined,
+          s.pet ? 0 : undefined,
           s.kind === 'zap' ? 0.5 : undefined,
         );
+        s.onHit?.(t);
       }
       if (targets.length && s.kind !== 'boomerang') {
         this.remove(i);
@@ -259,7 +276,9 @@ export class Weapons {
   private hit(t: Hittable, from: Vec3, damage: number, force: number, stun?: number, power?: number): void {
     const q = t.position();
     // Big brain (crit mod): sometimes double damage.
-    const crit = damage > 0.05 && Math.random() < (this.ctx.state.get('loadout')?.mods.crit ?? 0);
+    const mods = this.ctx.state.get('loadout')?.mods;
+    const crit = damage > 0.05 && Math.random() < (mods?.crit ?? 0);
+    stun ??= mods?.freeze; // Frost charm
     if (crit) {
       damage *= 2;
       force *= 1.4;

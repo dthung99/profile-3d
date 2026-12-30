@@ -1,7 +1,7 @@
 import type { Save } from '../../engine/index.ts';
 import type { Loadout, Mods, Slot } from '../../contracts/game.ts';
 import { familyOf, FAMILIES, type Family } from './families.ts';
-import { ITEM_BY_ID, STARTER_COINS, type ItemDef } from './items.ts';
+import { ITEM_BY_ID, RETIRED, STARTER_COINS, type ItemDef } from './items.ts';
 
 export interface Badge {
   /** The logo it came from (unique per logo in the world). */
@@ -33,10 +33,26 @@ export class Wallet {
     this.save = save;
     const fresh: WalletData = { coins: STARTER_COINS, badges: [], found: [], owned: {}, equipped: {} };
     this.data = { ...fresh, ...save.get<Partial<WalletData>>(KEY, {}) };
+    // Items taken out of the game: give back the coins and badges paid for them.
+    for (const [id, refund] of Object.entries(RETIRED)) {
+      const owned = this.data.owned[id];
+      if (!owned) continue;
+      this.data.coins += refund.coins;
+      this.data.badges.push(...owned.paid);
+      delete this.data.owned[id];
+    }
     // Drop items that no longer exist (renamed in an update).
     for (const id of Object.keys(this.data.owned)) if (!ITEM_BY_ID.has(id)) delete this.data.owned[id];
     for (const [slot, id] of Object.entries(this.data.equipped)) {
       if (!id || !this.data.owned[id]) delete this.data.equipped[slot as Slot];
+      else {
+        // An item moved to another slot in an update (coin magnet → trinket): wear it there.
+        const now = ITEM_BY_ID.get(id)!.slot;
+        if (now !== slot) {
+          delete this.data.equipped[slot as Slot];
+          this.data.equipped[now] ??= id;
+        }
+      }
     }
   }
 
