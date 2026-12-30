@@ -315,14 +315,14 @@ export class Falling implements Mover {
   private gone = 0;
   private y = 0;
   private shake = 0;
-  private readonly opts: { delay: number; back: number; sink?: boolean };
+  private readonly opts: { delay: number; back: number; sink?: boolean; when?: () => boolean };
 
   constructor(
     b: Builder,
     mesh: Mesh,
     shape: { hw: number; hh: number; hd: number } | { r: number; hh: number },
     home: Vec3,
-    opts: { delay: number; back: number; sink?: boolean },
+    opts: { delay: number; back: number; sink?: boolean; when?: () => boolean },
   ) {
     this.opts = opts;
     this.mesh = mesh;
@@ -341,6 +341,8 @@ export class Falling implements Mover {
   }
 
   step(dt: number): void {
+    // Only gives way when `when` says so (Sky Isles ★★★); otherwise it's solid rock.
+    if (this.opts.when && !this.opts.when() && this.gone <= 0) this.stood = 0;
     if (this.gone > 0) {
       this.gone -= dt;
       this.y -= dt * (this.opts.sink ? 1.2 : 9);

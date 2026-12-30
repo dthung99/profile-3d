@@ -12,6 +12,7 @@ import { buildEmber } from './ember.ts';
 import { buildFrost } from './frost.ts';
 import { buildSky } from './sky.ts';
 import { Relics } from './relics.ts';
+import { WorldLevels } from './levels.ts';
 
 /** Sea level (water surface), meters. */
 export const SEA = -0.6;
@@ -56,9 +57,12 @@ export function buildWorlds(ctx: GameContext, b: Builder, town: Town): WorldsOut
   buildSea(ctx);
   const hazards = new Hazards(ctx);
   const relics = new Relics(ctx, b, hazards);
+  const levels = new WorldLevels(ctx, hazards);
   const out: WorldsOut = { places: [], creatures: [], zones: [] };
   for (const s of sites(town)) {
     bridge(b, s);
+    levels.add(s);
+    hazards.world = s.id;
     const rand = rng(s.id.length * 977 + s.id.charCodeAt(0));
     const w =
       s.id === 'sky'
@@ -98,6 +102,7 @@ export function buildWorlds(ctx: GameContext, b: Builder, town: Town): WorldsOut
       entry: { x: entry.x, z: entry.z, yaw: s.yaw(0) },
     });
   }
+  levels.publish();
   return out;
 }
 

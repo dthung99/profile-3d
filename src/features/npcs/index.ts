@@ -2,7 +2,8 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Feature, GameContext, Vec3 } from '../../engine/index.ts';
 import { INTERIOR_X, type Zone } from '../../contracts/game.ts';
 import { Chest } from './chest.ts';
-import { ALL_NPC_MODELS, NPCS, type NpcDef } from './defs.ts';
+import { ALL_NPC_MODELS, NPCS, RANK, type NpcDef } from './defs.ts';
+import { Bones } from './bones.ts';
 import { Npc, type NpcWorld } from './Npc.ts';
 
 /** NPCs farther than this from the camera's focus pause and hide. */
@@ -32,6 +33,11 @@ export const npcsFeature: Feature = {
     controller.enableSnapToGround(0.3);
 
     const bubbles = new Bubbles(ctx);
+    const bones = new Bones(ctx);
+    // Fighter ranks: wins per kind (saved). Every RANK.winsPerRank wins, that kind comes back one rank up.
+    const wins = ctx.save.get<Record<string, number>>('npc.wins', {});
+    const rankOf = (def: NpcDef) =>
+      def.damage > 0 ? Math.min(2, Math.floor((wins[def.id] ?? 0) / RANK.winsPerRank)) : 0;
     const npcs: Npc[] = [];
     let n = 0;
     const street = zones.filter((z) => z.kind === 'street');
@@ -49,8 +55,9 @@ export const npcsFeature: Feature = {
         ctx.models,
         ctx.sim.world,
         controller,
+        rankOf(def),
       );
-      ctx.blobShadow(npc.root, 0.4 + def.height * 0.2);
+      ctx.blobShadow(npc.root, 0.4 + npc.stats.height * 0.2);
       npc.onHurt = () => ctx.sfx.play(...SOUNDS.hit);
       npc.onFreeze = (on) => {
         const p = npc.position();
@@ -59,8 +66,19 @@ export const npcsFeature: Feature = {
       npc.onDeath = () => {
         ctx.sfx.play(...SOUNDS.die);
         const p = npc.position();
-        const bonus = def.coins * Math.min(2, npc.crits);
-        ctx.bus.emit('loot.drop', { x: p.x, y: p.y, z: p.z, coins: def.coins + bonus });
+        const coins = npc.stats.coins;
+        const bonus = coins * Math.min(2, npc.crits);
+        ctx.bus.emit('loot.drop', { x: p.x, y: p.y, z: p.z, coins: coins + bonus });
+        if (def.damage > 0) {
+          const before = rankOf(def);
+          wins[def.id] = (wins[def.id] ?? 0) + 1;
+          ctx.save.set('npc.wins', wins);
+          const after = rankOf(def);
+          if (after > before)
+            ctx.hud.toast(
+              `${'★'.repeat(after + 1)} ${def.id[0]!.toUpperCase()}${def.id.slice(1)}s are now ${RANK.name[after]}s!`,
+            );
+        }
         if (bonus > 0)
           ctx.bus.emit('fx.text', { x: p.x, y: p.y + 2.2, z: p.z, text: `+${bonus} 🪙 crit bonus`, color: '#ffe066' });
         if (def.brain === 'thief') ctx.hud.toast('💰 You caught the coin thief!');
@@ -112,20 +130,22 @@ export const npcsFeature: Feature = {
         return p && !isSafe(p.x, p.z) ? p : null;
       },
       player: () => (ctx.state.get('mode') === 'play' ? (ctx.actor.get()?.position() ?? null) : null),
-      strike: (at, radius, damage, dirX, dirZ) => {
+      strike: (by, at, radius, damage, dirX, dirZ) => {
         const actor = ctx.actor.get();
         if (!actor || !damage) return;
         const target = ctx.sim.hits.get(actor.id);
         const p = actor.position();
         if (!target?.canBeHit() || Math.hypot(p.x - at.x, p.z - at.z) > radius + 0.4) return;
-        target.onHit({ attackerId: 'npc', dirX, dirZ, force: 7, damage, knockdown: false });
+        target.onHit({ attackerId: by, dirX, dirZ, force: 7, damage, knockdown: false });
       },
+      throw: (by, from, to, damage) => bones.throw(by, from, to, damage),
       drop: (at, coins) => ctx.bus.emit('loot.drop', { ...at, coins }),
       say: (npc, html, seconds) => bubbles.say(npc, html, seconds),
       isSafe,
     };
 
     ctx.sim.addSystem((dt) => {
+      bones.step(dt);
       const f = ctx.camera.focus();
       for (let i = npcs.length - 1; i >= 0; i--) {
         const npc = npcs[i]!;
@@ -223,7 +243,7 @@ class Bubbles {
       }
       const p: Vec3 = npc.position();
       // Talk floats above the head (and the friendly gem); the attack "!" sits right on the head.
-      this.v.set(p.x, p.y - 0.85 + npc.def.height + (b.talk ? 0.8 : 0.1), p.z);
+      this.v.set(p.x, p.y - 0.85 + npc.stats.height + (b.talk ? 0.8 : 0.1), p.z);
       Vector3.ProjectToRef(this.v, Matrix.IdentityReadOnly, m, vp, this.out);
       b.el.hidden = this.out.z < 0 || this.out.z > 1;
       b.el.style.transform = `translate(${this.out.x * sx}px, ${this.out.y * sy}px)`;

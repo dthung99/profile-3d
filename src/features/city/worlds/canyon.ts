@@ -61,6 +61,8 @@ export function buildCanyon(b: Builder, s: Site, hz: Hazards, rand: () => number
   }
   for (let i = 0; i < 14; i++)
     rock(b, ...xyz(P((rand() - 0.5) * 9, FLOOR + 0.2, 8 + rand() * 22)), 0.3 + rand() * 0.4, '#8d5b4c', rand);
+  // ★★+: boulders roll at you from any side in the canyon.
+  hz.rollers(b, P(0, FLOOR, 19), 12);
   hz.checkpoint(b, P(3, FLOOR, 3), s.color);
   hz.checkpoint(b, P(-3, FLOOR, 33), s.color);
   foe('charger', P(0, FLOOR, 13), 3);

@@ -21,6 +21,8 @@ interface Shot {
   /** Boomerang: on its way back. */
   back: boolean;
   kind: 'bolt' | 'boomerang' | 'zap';
+  /** Climb per metre flown: shots tilt up or down toward the enemy they were aimed at (flyers). */
+  dy: number;
   hit: Set<string>;
   /** A companion's shot (the phoenix's fireball): burns, but never freezes (the Frost charm is yours). */
   pet?: boolean;
@@ -44,7 +46,10 @@ export class Weapons {
   }
 
   /** The swing reached its hit moment. */
-  fire(a: Attack, p: Vec3, yaw: number, heavy = false): void {
+  fire(attack: Attack, p: Vec3, yaw: number, heavy = false): void {
+    // Long-arm charm: everything reaches further.
+    const reachMul = this.ctx.state.get('loadout')?.mods.reachMul ?? 1;
+    const a = reachMul === 1 ? attack : { ...attack, range: attack.range * reachMul };
     const me = this.ctx.actor.get()?.id ?? 'me';
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
@@ -71,7 +76,7 @@ export class Weapons {
       case 'cone': {
         slash(a.range, a.angle * 2, a.stun ? '#9be7ff' : undefined);
         let any = false;
-        for (const t of hits.sphere(p, a.range, new Set([me]))) {
+        for (const t of hits.sphere(p, a.range, new Set([me]), 1.5)) {
           const q = t.position();
           const ang = Math.abs(angleDiff(Math.atan2(q.x - p.x, q.z - p.z), yaw));
           if (ang > a.angle) continue;
@@ -83,7 +88,7 @@ export class Weapons {
       }
       case 'circle': {
         slash(a.range, Math.PI * 2 - 0.01);
-        for (const t of hits.sphere(p, a.range, new Set([me]))) this.hit(t, p, a.damage, a.force);
+        for (const t of hits.sphere(p, a.range, new Set([me]), 1.5)) this.hit(t, p, a.damage, a.force);
         sfx.play(...SOUNDS.slam);
         break;
       }
@@ -149,6 +154,7 @@ export class Weapons {
       }
       s.x += s.dx * s.speed * dt;
       s.z += s.dz * s.speed * dt;
+      if (!s.back) s.y += s.dy * s.speed * dt;
       s.traveled += s.speed * dt;
       s.node.position.set(s.x, s.y, s.z);
       if (s.kind === 'boomerang') {
@@ -194,6 +200,15 @@ export class Weapons {
   ): void {
     const y = p.y + 0.3;
     node.position.set(p.x + dx * 0.6, y, p.z + dz * 0.6);
+    // Tilt toward the enemy on this line (above or below you), so shots reach flyers.
+    const me = this.ctx.actor.get()?.id ?? 'me';
+    const t = this.ctx.sim.hits.closestToPath(p, Math.atan2(dx, dz), range, 1.2, me, ENEMY_PREFIX);
+    let dy = 0;
+    if (t) {
+      const q = t.position();
+      const h = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+      dy = Math.max(-1.5, Math.min(1.5, (q.y - y) / h));
+    }
     this.shots.push({
       node,
       x: p.x + dx * 0.6,
@@ -207,6 +222,7 @@ export class Weapons {
       damage,
       back: false,
       kind,
+      dy,
       hit: new Set(),
     });
   }

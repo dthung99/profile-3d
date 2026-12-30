@@ -112,6 +112,8 @@ export function buildEmber(b: Builder, s: Site, hz: Hazards, rand: () => number)
     prev = next;
   }
   foe('hopper', pathAt(A0 - 3 * STEP, FLOOR + ((TOP - FLOOR) * 3) / SEGS), 1.5);
+  // ★★+: the path cracks and bursts under you; ★★★ adds lava bombs from the crater.
+  hz.eruptions(b, { ...P(C.r, 0, C.f), y: FLOOR }, R0 + 6, { ...P(C.r, 0, C.f), y: TOP + 1 });
 
   // The crater: a lava pool ringed by the rim you stand on.
   const top = P(C.r, 0, C.f);

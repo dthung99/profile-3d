@@ -54,14 +54,18 @@ export class HitSystem {
     this.targets.delete(id);
   }
 
-  /** Targets overlapping a sphere, skipping ids in `exclude`. */
-  sphere(center: Vec3, radius: number, exclude: ReadonlySet<string>): Hittable[] {
+  /**
+   * Targets overlapping a sphere, skipping ids in `exclude`.
+   * `up`: extra reach above (the player's swings catch flyers just overhead).
+   */
+  sphere(center: Vec3, radius: number, exclude: ReadonlySet<string>, up = 0): Hittable[] {
     const out: Hittable[] = [];
     for (const t of this.targets.values()) {
       if (exclude.has(t.id) || !t.canBeHit()) continue;
       const p = t.position();
       const horiz = Math.hypot(p.x - center.x, p.z - center.z);
-      if (horiz <= radius + t.radius && Math.abs(p.y - center.y) <= radius + t.halfHeight) out.push(t);
+      const dy = p.y - center.y;
+      if (horiz <= radius + t.radius && dy >= -(radius + t.halfHeight) && dy <= radius + t.halfHeight + up) out.push(t);
     }
     return out;
   }

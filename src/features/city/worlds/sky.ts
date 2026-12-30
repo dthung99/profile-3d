@@ -6,7 +6,7 @@ import type { Vec3 } from '../../../engine/index.ts';
 import type { Builder } from '../kit.ts';
 import type { Hazards } from './hazards.ts';
 import type { BuiltWorld, Site } from './types.ts';
-import { column, loose, Platform, slab, type Look } from './parts.ts';
+import { column, Falling, loose, Platform, slab, type Look } from './parts.ts';
 
 const ISLE: Look = { side: '#9c6644', top: '#80b918' };
 const STONE: Look = { side: '#8d99ae', top: '#d9ed92' };
@@ -94,11 +94,31 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
     }
     return out;
   };
-  const rockAt = (p: Vec3, rad = 1.5, look: Look = STONE) =>
+  // The hardest climb of the four worlds: small stones, so every hop needs aim.
+  const rockAt = (p: Vec3, rad = 1.2, look: Look = STONE) =>
     column(b, p.x, p.z, p.y, rad, look, rand, { float: true, bottom: p.y - rad * 2.2, sides: 6 });
+  // ★★★: a cracked stone that crumbles a second after you land (back after 4 s).
+  const crumbleAt = (p: Vec3) => {
+    const m = CreateCylinder('sky-crumble', { height: 0.8, diameter: 2.3, tessellation: 6 }, b.scene);
+    m.convertToFlatShadedMesh();
+    loose(b, m, '#c9ada7');
+    hz.add(
+      new Falling(
+        b,
+        m,
+        { r: 1.15, hh: 0.4 },
+        { x: p.x, y: p.y - 0.4, z: p.z },
+        {
+          delay: 1,
+          back: 4,
+          when: () => hz.level('sky') === 2,
+        },
+      ),
+    );
+  };
 
   // 1 → 2: plain hops to learn the rhythm.
-  for (const p of hops(plates[0]!, plates[1]!, 6)) rockAt(p);
+  hops(plates[0]!, plates[1]!, 6).forEach((p, i) => (i === 4 ? crumbleAt(p) : rockAt(p)));
   // 2 → 3: one rock glides side to side; a spring pad halfway.
   hops(plates[1]!, plates[2]!, 6).forEach((p, i) => {
     if (i === 2) {
@@ -140,7 +160,8 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
           6,
         ),
       );
-    } else rockAt(p, 1.4);
+    } else if (i === 1) crumbleAt(p);
+    else rockAt(p, 1.1);
   });
   {
     const a = h34[1]!;
@@ -156,7 +177,8 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
       rockAt(p, 1.6);
       slab(b, p.x, p.z, p.y + 0.12, 1.4, 1.4, 0.3, '#f15bb5', { ground: SPRING, cast: false });
     } else if (i === 4) rockAt({ ...p, y: p.y + 2.5 }, 1.4);
-    else rockAt(p, i > 2 ? 1.25 : 1.4);
+    else if (i === 1) crumbleAt(p);
+    else rockAt(p, i > 2 ? 1.05 : 1.15);
   });
 
   // Rest stops: a flag on every plate, enemies that try to knock you off.
@@ -196,6 +218,12 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
   b.finish(dome, GOLD);
   dome.position.set(tc.x, T.y + 6.2, tc.z);
   hz.checkpoint(b, at(T, -6.5, -4), s.color);
+  // ★★+: random gusts over the whole climb.
+  {
+    const a = at(plates[1]!);
+    const c = at(plates[3]!);
+    hz.gusts(b, { x: (a.x + c.x) / 2, y: (plates[1]!.y + plates[3]!.y) / 2, z: (a.z + c.z) / 2 }, 50);
+  }
   foe('guardian', at(T, 0, -2.5), 2.5);
   return {
     places: [

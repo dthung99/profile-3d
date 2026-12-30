@@ -19,9 +19,32 @@ export interface NpcDef {
   cap: number;
   /** Model height (m). */
   height: number;
+  /** How far its attack reaches (m, default 1.5). Ranged fighters attack from up to this far. */
+  reach?: number;
+  /** How it fights: melee (default), ranged (keeps away, throws bones) or lunge (steps in as it swings). */
+  style?: 'melee' | 'ranged' | 'lunge';
+  /** How each rank grows (index 0..2 = ★..★★★); missing = RANK defaults. */
+  grow?: { hp?: number[]; speed?: number[] };
   /** Townsfolk: things they say when you walk up. */
   lines?: string[];
 }
+
+/**
+ * Fighter ranks: each kind comes back stronger after you beat 5 of it (★ → ★★ → ★★★).
+ * Index 0..2. hp and speed come from the def's `grow` when it has one (each kind grows its own way).
+ */
+export const RANK = {
+  winsPerRank: 5,
+  hp: [1, 1.6, 2.5],
+  speed: [1, 1.2, 1.4],
+  windup: [1, 0.8, 0.7],
+  cooldown: [1, 0.85, 0.7],
+  damage: [1, 1, 2],
+  coins: [1, 1.5, 2.5],
+  reach: [0, 0.4, 0.6],
+  size: [1, 1.1, 1.2],
+  name: ['Rookie', 'Veteran', 'Champion'],
+};
 
 const SK = 'kaykit-skeletons';
 const AD = 'kaykit-adventurers';
@@ -36,43 +59,54 @@ export const NPCS: NpcDef[] = [
     id: 'minion',
     model: `${SK}/Skeleton_Minion.glb`,
     brain: 'neutral',
-    hp: 5,
-    walk: 1.6,
-    run: 4.6,
+    // Fast and frail; ranks make it quicker more than tougher.
+    hp: 4,
+    walk: 1.8,
+    run: 5.4,
     damage: 1,
-    windup: 0.7,
-    cooldown: 1.2,
+    windup: 0.5,
+    cooldown: 1.0,
     coins: 5,
     cap: 4,
     height: 1.55,
+    reach: 1.6,
+    grow: { hp: [1, 1.3, 1.8], speed: [1, 1.3, 1.5] },
   },
   {
     id: 'hunter',
     model: `${SK}/Skeleton_Mage.glb`,
     brain: 'hunter',
-    hp: 8,
+    // Ranged: keeps its distance and throws bones (dodge sideways).
+    hp: 7,
     walk: 2,
     run: 5.2,
     damage: 1,
-    windup: 0.75,
-    cooldown: 1.4,
+    windup: 0.6,
+    cooldown: 1.8,
     coins: 12,
     cap: 1,
     height: 1.8,
+    reach: 12,
+    style: 'ranged',
+    grow: { hp: [1, 1.5, 2.2], speed: [1, 1.15, 1.3] },
   },
   {
     id: 'guard',
     model: `${SK}/Skeleton_Warrior.glb`,
     brain: 'guard',
-    hp: 14,
-    walk: 1.6,
-    run: 5,
+    // Slow tank: lunges in with a long swing; ranks make it tougher more than quicker.
+    hp: 18,
+    walk: 1.5,
+    run: 4.2,
     damage: 1,
-    windup: 0.8,
-    cooldown: 1.1,
+    windup: 0.9,
+    cooldown: 1.3,
     coins: 16,
     cap: 1,
     height: 1.85,
+    reach: 2.2,
+    style: 'lunge',
+    grow: { hp: [1, 1.8, 3], speed: [1, 1.1, 1.2] },
   },
   {
     id: 'thief',

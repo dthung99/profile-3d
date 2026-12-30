@@ -264,6 +264,15 @@ export const ITEMS: ItemDef[] = [
     price: { coins: 110, badges: ['cloud', 'lang'] },
     mods: { vampire: 1 },
   },
+  {
+    id: 'long-arm',
+    name: 'Long-arm charm',
+    icon: '🦾',
+    slot: 'charm',
+    effect: 'Your fists and weapons reach 35% further.',
+    price: { coins: 80, badges: ['frontend'] },
+    mods: { reachMul: 1.35 },
+  },
   // Trinkets: helpers outside fights.
   {
     id: 'coin-magnet',

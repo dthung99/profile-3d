@@ -19,6 +19,8 @@ interface WalletData {
   /** Owned items and the badges paid for them (given back when sold). */
   owned: Record<string, { paid: Badge[] }>;
   equipped: Partial<Record<Slot, string>>;
+  /** World-level rewards already paid (ids), so each pays once. */
+  rewards?: string[];
 }
 
 const KEY = 'wallet';
@@ -92,6 +94,17 @@ export class Wallet {
   addCoins(n: number): void {
     this.data.coins += n;
     this.changed();
+  }
+
+  /** Badges won (not from a logo): `count` of a family, once per reward id. */
+  addReward(id: string, family: Family, count: number): boolean {
+    const paid = (this.data.rewards ??= []);
+    if (paid.includes(id)) return false;
+    paid.push(id);
+    const name = FAMILIES[family].techs[0]!;
+    for (let i = 0; i < count; i++) this.data.badges.push({ id: `reward-${id}-${i}`, name });
+    this.changed();
+    return true;
   }
 
   addBadge(b: Badge): boolean {

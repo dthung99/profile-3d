@@ -21,6 +21,9 @@ export class Hazards {
   private readonly movers: Mover[] = [];
   private time = 0;
   private readonly flash = new Map<string, StandardMaterial>();
+  /** The world being built: traps added now belong to it (they follow its level). */
+  world = '';
+  private readonly flags: { world: string; at: Vec3 }[] = [];
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -38,6 +41,16 @@ export class Hazards {
   add<T extends Mover>(m: T): T {
     this.movers.push(m);
     return m;
+  }
+
+  /** A world's level, 0..2 (= ★..★★★). */
+  level(world: string): number {
+    return this.ctx.state.get('worldLevels')?.[world] ?? 0;
+  }
+
+  /** Near a checkpoint flag (4 m): aimed traps leave you alone there. */
+  calm(p: Vec3): boolean {
+    return this.flags.some((f) => Math.hypot(p.x - f.at.x, p.z - f.at.z) < 4 && Math.abs(p.y - f.at.y) < 3);
   }
 
   player(): Vec3 | null {
@@ -74,6 +87,7 @@ export class Hazards {
 
   /** A checkpoint flag: touch it and falls bring you back here. */
   checkpoint(b: Builder, at: Vec3, color: string): void {
+    this.flags.push({ world: this.world, at });
     const pole = b.box('flag-pole', 0.12, 2.6, 0.12, '#eeeeee');
     pole.position.set(at.x, at.y + 1.3, at.z);
     const base = b.box('flag-base', 0.7, 0.2, 0.7, '#8d99ae', { cast: false });
@@ -104,6 +118,10 @@ export class Hazards {
 
   /** A fire vent: glows, then a column of fire bursts up (on a beat). */
   vent(b: Builder, at: Vec3, period = 3.2, offset = 0): void {
+    // ★★+: each beat is a random length, so you can't just learn the rhythm.
+    const world = this.world;
+    let clock = offset * period;
+    let beat = period;
     const rim = CreateCylinder('vent', { height: 0.3, diameterTop: 1.6, diameterBottom: 2, tessellation: 7 }, b.scene);
     rim.convertToFlatShadedMesh();
     b.finish(rim, '#3b2f2f', { cast: false });
@@ -119,8 +137,13 @@ export class Hazards {
     const HEIGHT = 5;
     this.add({
       at,
-      step: (_dt, time) => {
-        const u = (time / period + offset) % 1;
+      step: (dt) => {
+        clock += dt;
+        if (clock >= beat) {
+          clock -= beat;
+          beat = this.level(world) > 0 ? period * (0.55 + Math.random() * 0.8) : period;
+        }
+        const u = clock / beat;
         const burning = u > 0.6;
         if (!burning) return;
         const p = this.player();
@@ -128,7 +151,7 @@ export class Hazards {
           this.hurt({ x: at.x + 0.01, y: at.y, z: at.z }, 1, 6, true, 'fire');
       },
       draw: () => {
-        const u = (this.time / period + offset) % 1;
+        const u = clock / beat;
         const burning = u > 0.6;
         const warn = u > 0.35 && !burning;
         core.scaling.setAll(warn ? 1 + Math.sin(this.time * 30) * 0.15 : 1);
@@ -143,58 +166,85 @@ export class Hazards {
     });
   }
 
-  /** Icicles fall where you stand inside this circle: a shadow first, then the ice. */
+  /**
+   * Icicles fall where you stand inside this circle: a shadow first, then the ice.
+   * ★★: more often, plus one near you; ★★★: often, 3 in a spread, less warning.
+   */
   icicles(b: Builder, center: Vec3, radius: number, every = 2.4): void {
-    const ice = CreateCylinder(
+    const world = this.world;
+    const base = CreateCylinder(
       'icicle',
       { height: 1.6, diameterTop: 0.5, diameterBottom: 0, tessellation: 5 },
       b.scene,
     );
-    ice.convertToFlatShadedMesh();
-    ice.material = b.mat('#caf0f8');
-    ice.isPickable = false;
-    ice.setEnabled(false);
-    const mark = CreateDisc('icicle-mark', { radius: 0.9, tessellation: 12 }, b.scene);
-    mark.rotation.x = Math.PI / 2;
-    mark.material = this.glow('#1d3557');
-    mark.visibility = 0.5;
-    mark.isPickable = false;
-    mark.setEnabled(false);
+    base.convertToFlatShadedMesh();
+    base.material = b.mat('#caf0f8');
+    base.isPickable = false;
+    base.setEnabled(false);
+    const markBase = CreateDisc('icicle-mark', { radius: 0.9, tessellation: 12 }, b.scene);
+    markBase.rotation.x = Math.PI / 2;
+    markBase.material = this.glow('#1d3557');
+    markBase.visibility = 0.5;
+    markBase.isPickable = false;
+    markBase.setEnabled(false);
+    // Up to three at once (only the first exists until a higher level needs more).
+    const drops = [0, 1, 2].map((i) => ({
+      ice: i ? base.clone(`icicle-${i}`) : base,
+      mark: i ? markBase.clone(`icicle-mark-${i}`) : markBase,
+      spot: { x: 0, y: 0, z: 0 },
+      on: false,
+    }));
     let wait = every;
     let falling = -1;
-    const spot = { x: 0, y: 0, z: 0 };
-    const FALL = 1.1;
+    let fall = 1.1;
     this.add({
       at: center,
       step: (dt) => {
         if (falling >= 0) {
           falling += dt;
-          if (falling >= FALL) {
+          if (falling >= fall) {
             falling = -1;
             const p = this.player();
-            if (p && Math.hypot(p.x - spot.x, p.z - spot.z) < 1.1 && Math.abs(p.y - spot.y - 0.9) < 1.6)
-              this.hurt(spot, 1, 5, true);
-            this.ctx.bus.emit('fx.impact', { x: spot.x, y: spot.y + 0.3, z: spot.z, power: 0.8 });
+            for (const d of drops) {
+              if (!d.on) continue;
+              d.on = false;
+              const { spot } = d;
+              if (p && Math.hypot(p.x - spot.x, p.z - spot.z) < 1.1 && Math.abs(p.y - spot.y - 0.9) < 1.6)
+                this.hurt(spot, 1, 5, true);
+              this.ctx.bus.emit('fx.impact', { x: spot.x, y: spot.y + 0.3, z: spot.z, power: 0.8 });
+            }
           }
           return;
         }
+        const lvl = this.level(world);
         wait -= dt;
         if (wait > 0) return;
-        wait = every;
+        wait = every / [1, 1.5, 2.2][lvl]!;
         const p = this.player();
         if (!p || Math.hypot(p.x - center.x, p.z - center.z) > radius || Math.abs(p.y - center.y) > 4) return;
-        Object.assign(spot, { x: p.x, y: center.y, z: p.z });
+        if (lvl > 0 && this.calm(p)) return;
+        fall = [1.1, 1.0, 0.85][lvl]!;
+        const count = [1, 2, 3][lvl]!;
+        drops.forEach((d, i) => {
+          d.on = i < count;
+          const a = Math.random() * Math.PI * 2;
+          const r = i ? 1.4 + Math.random() * 0.8 : 0;
+          Object.assign(d.spot, { x: p.x + Math.cos(a) * r, y: center.y, z: p.z + Math.sin(a) * r });
+        });
         falling = 0;
       },
       draw: () => {
-        const on = falling >= 0;
-        mark.setEnabled(on);
-        ice.setEnabled(on && falling > FALL * 0.55);
-        if (!on) return;
-        mark.position.set(spot.x, spot.y + 0.06, spot.z);
-        mark.scaling.setAll(0.4 + (falling / FALL) * 0.6);
-        const k = Math.max(0, (falling - FALL * 0.55) / (FALL * 0.45));
-        ice.position.set(spot.x, spot.y + 0.8 + (1 - k) * 9, spot.z);
+        for (const d of drops) {
+          const on = d.on && falling >= 0;
+          d.mark.setEnabled(on);
+          d.ice.setEnabled(on && falling > fall * 0.55);
+          if (!on) continue;
+          const { spot } = d;
+          d.mark.position.set(spot.x, spot.y + 0.06, spot.z);
+          d.mark.scaling.setAll(0.4 + (falling / fall) * 0.6);
+          const k = Math.max(0, (falling - fall * 0.55) / (fall * 0.45));
+          d.ice.position.set(spot.x, spot.y + 0.8 + (1 - k) * 9, spot.z);
+        }
       },
     });
   }
@@ -240,6 +290,238 @@ export class Hazards {
       draw: () => {
         ball.position.set(pos.x, pos.y, pos.z);
         ball.rotation.x = this.time * 4;
+      },
+    });
+  }
+
+  /**
+   * ★★+: boulders roll at you from a random side while you're inside this circle (a rumble and
+   * dust 1 s before). ★★★: two at a time, mixed sizes, bouncing.
+   */
+  rollers(b: Builder, center: Vec3, radius: number): void {
+    const world = this.world;
+    const balls = [0, 1].map((i) => {
+      const m = CreateIcoSphere(`roller-${i}`, { radius: 1, subdivisions: 1 }, b.scene);
+      m.convertToFlatShadedMesh();
+      m.material = b.mat('#8d6e63');
+      m.isPickable = false;
+      m.setEnabled(false);
+      return { m, x: 0, y: 0, z: 0, vx: 0, vz: 0, r: 1, warn: 0, left: 0 };
+    });
+    let wait = 3;
+    const SPEED = 9;
+    this.add({
+      at: center,
+      step: (dt) => {
+        const lvl = this.level(world);
+        const p = this.player();
+        for (const o of balls) {
+          if (o.warn > 0) {
+            o.warn -= dt;
+            if (o.warn <= 0) o.left = 30;
+            continue;
+          }
+          if (o.left <= 0) continue;
+          o.left -= SPEED * dt;
+          o.x += o.vx * dt;
+          o.z += o.vz * dt;
+          if (p && Math.hypot(p.x - o.x, p.z - o.z) < o.r + 0.4 && Math.abs(p.y - (o.y + o.r)) < o.r + 0.9)
+            this.hurt({ x: o.x, y: o.y, z: o.z }, 1, 12, true);
+        }
+        if (lvl < 1 || !p) return;
+        if (Math.hypot(p.x - center.x, p.z - center.z) > radius || Math.abs(p.y - center.y) > 3) return;
+        wait -= dt;
+        if (wait > 0 || this.calm(p)) return;
+        wait = lvl === 2 ? 2.6 : 3.6;
+        const n = lvl === 2 ? 2 : 1;
+        for (let i = 0; i < n; i++) {
+          const o = balls[i]!;
+          if (o.warn > 0 || o.left > 0) continue;
+          const a = Math.random() * Math.PI * 2;
+          o.r = lvl === 2 ? 0.8 + Math.random() * 0.9 : 1.2;
+          o.x = p.x + Math.cos(a) * 14;
+          o.z = p.z + Math.sin(a) * 14;
+          o.y = center.y;
+          o.vx = (-Math.cos(a) * SPEED) / (1 + o.r * 0.15);
+          o.vz = (-Math.sin(a) * SPEED) / (1 + o.r * 0.15);
+          o.warn = 1;
+          this.ctx.sfx.play({ from: 90, to: 50, dur: 0.9, vol: 0.12, noise: true });
+          this.ctx.bus.emit('fx.impact', { x: o.x, y: o.y + 0.5, z: o.z, power: 1.2 });
+        }
+      },
+      draw: () => {
+        const bounce = this.level(world) === 2;
+        for (const o of balls) {
+          const on = o.left > 0;
+          o.m.setEnabled(on);
+          if (!on) continue;
+          const hop = bounce ? Math.abs(Math.sin(o.left * 0.35)) * 0.8 : 0;
+          o.m.scaling.setAll(o.r);
+          o.m.position.set(o.x, o.y + o.r + hop, o.z);
+          o.m.rotation.x += 0.15;
+        }
+      },
+    });
+  }
+
+  /**
+   * ★★+: the ground cracks under you (glowing, 0.8 s) and fire bursts up there while you're inside
+   * this circle. ★★★: more often, and lava bombs arc in from the crater (a shadow marks the spot).
+   */
+  eruptions(b: Builder, center: Vec3, radius: number, crater: Vec3): void {
+    const world = this.world;
+    const crack = CreateDisc('erupt-crack', { radius: 1, tessellation: 7 }, b.scene);
+    crack.rotation.x = Math.PI / 2;
+    crack.material = this.glow('#ff7b00');
+    crack.isPickable = false;
+    crack.setEnabled(false);
+    const jet = CreateCylinder(
+      'erupt-jet',
+      { height: 1, diameterTop: 0.4, diameterBottom: 1.6, tessellation: 7 },
+      b.scene,
+    );
+    jet.material = this.glow('#ffb703');
+    jet.isPickable = false;
+    jet.setEnabled(false);
+    const bomb = CreateIcoSphere('erupt-bomb', { radius: 0.45, subdivisions: 1 }, b.scene);
+    bomb.material = this.glow('#ff5400');
+    bomb.isPickable = false;
+    bomb.setEnabled(false);
+    const shadow = CreateDisc('erupt-shadow', { radius: 1, tessellation: 12 }, b.scene);
+    shadow.rotation.x = Math.PI / 2;
+    shadow.material = this.glow('#3b0d0d');
+    shadow.visibility = 0.5;
+    shadow.isPickable = false;
+    shadow.setEnabled(false);
+    const WARN = 0.8;
+    const BURN = 0.7;
+    const FLY = 1.3;
+    let wait = 2.5;
+    let t = -1; // jet timer: < WARN cracking, then burning
+    let bt = -1; // bomb timer
+    const spot = { x: 0, y: 0, z: 0 };
+    const land = { x: 0, y: 0, z: 0 };
+    this.add({
+      at: center,
+      step: (dt) => {
+        const p = this.player();
+        if (t >= 0) {
+          t += dt;
+          if (t > WARN && t < WARN + BURN && p)
+            if (Math.hypot(p.x - spot.x, p.z - spot.z) < 1.1 && p.y > spot.y - 0.5 && p.y < spot.y + 4)
+              this.hurt({ x: spot.x + 0.01, y: spot.y, z: spot.z }, 1, 6, true, 'fire');
+          if (t > WARN + BURN) t = -1;
+        }
+        if (bt >= 0) {
+          bt += dt;
+          if (bt >= FLY) {
+            bt = -1;
+            if (p && Math.hypot(p.x - land.x, p.z - land.z) < 1.3 && Math.abs(p.y - land.y - 0.9) < 1.6)
+              this.hurt(land, 1, 8, true, 'fire');
+            this.ctx.bus.emit('fx.impact', { x: land.x, y: land.y + 0.3, z: land.z, power: 1.2 });
+          }
+        }
+        const lvl = this.level(world);
+        if (lvl < 1 || !p) return;
+        if (Math.hypot(p.x - center.x, p.z - center.z) > radius || Math.abs(p.y - center.y) > 30) return;
+        wait -= dt;
+        if (wait > 0 || this.calm(p)) return;
+        wait = lvl === 2 ? 2 : 3.2;
+        if (lvl === 2 && bt < 0 && Math.random() < 0.5) {
+          Object.assign(land, { x: p.x, y: p.y - 0.9, z: p.z });
+          bt = 0;
+        } else if (t < 0) {
+          Object.assign(spot, { x: p.x, y: p.y - 0.9, z: p.z });
+          t = 0;
+        }
+      },
+      draw: () => {
+        crack.setEnabled(t >= 0 && t < WARN);
+        jet.setEnabled(t >= WARN);
+        if (t >= 0 && t < WARN) {
+          crack.position.set(spot.x, spot.y + 0.07, spot.z);
+          crack.scaling.setAll(0.4 + (t / WARN) * 0.8 + Math.sin(t * 40) * 0.05);
+        } else if (t >= WARN) {
+          const k = Math.min(1, (t - WARN) * 10) * (1 - Math.max(0, (t - WARN - BURN * 0.7) / (BURN * 0.3)));
+          const h = 4 * Math.max(0.05, k);
+          jet.scaling.set(1, h, 1);
+          jet.position.set(spot.x, spot.y + h / 2, spot.z);
+        }
+        bomb.setEnabled(bt >= 0);
+        shadow.setEnabled(bt >= 0);
+        if (bt >= 0) {
+          const u = bt / FLY;
+          bomb.position.set(
+            crater.x + (land.x - crater.x) * u,
+            crater.y + (land.y - crater.y) * u + Math.sin(u * Math.PI) * 9,
+            crater.z + (land.z - crater.z) * u,
+          );
+          shadow.position.set(land.x, land.y + 0.07, land.z);
+          shadow.scaling.setAll(0.4 + u * 0.8);
+        }
+      },
+    });
+  }
+
+  /**
+   * ★★+: gusts from a random side while you're inside this circle (streaks show the way 1 s
+   * before). ★★★: stronger, longer, and they turn halfway through.
+   */
+  gusts(b: Builder, center: Vec3, radius: number): void {
+    const world = this.world;
+    const mat = this.glow('#ffffff');
+    const streaks = Array.from({ length: 6 }, (_, i) => {
+      const m = CreateBox(`gust-${i}`, { width: 0.05, height: 0.05, depth: 2.4 }, b.scene);
+      m.material = mat;
+      m.visibility = 0.6;
+      m.isPickable = false;
+      m.setEnabled(false);
+      return m;
+    });
+    let wait = 4;
+    let t = -1;
+    let dir = 0;
+    const TELL = 1;
+    this.add({
+      at: center,
+      step: (dt) => {
+        const lvl = this.level(world);
+        const p = this.player();
+        const blow = lvl === 2 ? 2.2 : 1.4;
+        if (t >= 0) {
+          t += dt;
+          if (lvl === 2 && t > TELL + blow / 2 && t - dt <= TELL + blow / 2)
+            dir += (Math.random() < 0.5 ? 1 : -1) * 1.6;
+          if (t > TELL && p) {
+            const f = (lvl === 2 ? 20 : 14) * dt;
+            this.ctx.bus.emit('player.impulse', { x: Math.sin(dir) * f, y: 0, z: Math.cos(dir) * f });
+          }
+          if (t > TELL + blow) t = -1;
+          return;
+        }
+        if (lvl < 1 || !p) return;
+        if (Math.hypot(p.x - center.x, p.z - center.z) > radius || Math.abs(p.y - center.y) > 25) return;
+        wait -= dt;
+        if (wait > 0 || this.calm(p)) return;
+        wait = lvl === 2 ? 3 + Math.random() * 2 : 4 + Math.random() * 3;
+        dir = Math.random() * Math.PI * 2;
+        t = 0;
+      },
+      draw: () => {
+        const p = this.player();
+        const on = t >= 0 && !!p;
+        streaks.forEach((m, i) => {
+          m.setEnabled(on);
+          if (!on || !p) return;
+          const u = ((t * (t > TELL ? 1.6 : 0.8) + i / streaks.length) % 1) * 2 - 1;
+          const side = (i - 2.5) * 0.9;
+          m.rotation.y = dir;
+          m.position.set(
+            p.x + Math.sin(dir) * u * 5 + Math.cos(dir) * side,
+            p.y + 0.4 + (i % 3) * 0.5,
+            p.z + Math.cos(dir) * u * 5 - Math.sin(dir) * side,
+          );
+        });
       },
     });
   }

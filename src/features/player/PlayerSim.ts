@@ -504,8 +504,9 @@ export class PlayerSim implements Hittable {
     }
     if (t >= m.from && t <= m.to) {
       const me = this.position();
-      const c = { x: me.x + Math.sin(this.yaw) * m.reach, y: me.y, z: me.z + Math.cos(this.yaw) * m.reach };
-      for (const target of this.sim.hits.sphere(c, m.radius, this.hitThisSwing)) {
+      const k = this.mods.reachMul ?? 1; // Long-arm charm
+      const c = { x: me.x + Math.sin(this.yaw) * m.reach * k, y: me.y, z: me.z + Math.cos(this.yaw) * m.reach * k };
+      for (const target of this.sim.hits.sphere(c, m.radius * k, this.hitThisSwing, P.reachUp)) {
         this.hitThisSwing.add(target.id);
         this.strike(target, me, m.damage, m.force, m.knockdown ?? false);
       }
@@ -543,8 +544,13 @@ export class PlayerSim implements Hittable {
     // Bare hands: a big slam in front of you.
     if (!this.melee && t >= H.windup && t <= H.activeTo) {
       const me = this.position();
-      const center = { x: me.x + Math.sin(this.yaw) * H.reach, y: me.y, z: me.z + Math.cos(this.yaw) * H.reach };
-      for (const target of this.sim.hits.sphere(center, H.hitRadius, this.hitThisSwing)) {
+      const k = this.mods.reachMul ?? 1; // Long-arm charm
+      const center = {
+        x: me.x + Math.sin(this.yaw) * H.reach * k,
+        y: me.y,
+        z: me.z + Math.cos(this.yaw) * H.reach * k,
+      };
+      for (const target of this.sim.hits.sphere(center, H.hitRadius * k, this.hitThisSwing, P.reachUp)) {
         this.hitThisSwing.add(target.id);
         this.strike(target, me, H.damage, H.force, true);
       }
@@ -601,8 +607,9 @@ export class PlayerSim implements Hittable {
       const me = this.position();
       const fx = Math.sin(this.yaw);
       const fz = Math.cos(this.yaw);
-      const center = { x: me.x + fx * P.punch.reach, y: me.y, z: me.z + fz * P.punch.reach };
-      for (const target of this.sim.hits.sphere(center, P.punch.hitRadius, this.hitThisSwing)) {
+      const k = this.mods.reachMul ?? 1; // Long-arm charm
+      const center = { x: me.x + fx * P.punch.reach * k, y: me.y, z: me.z + fz * P.punch.reach * k };
+      for (const target of this.sim.hits.sphere(center, P.punch.hitRadius * k, this.hitThisSwing, P.reachUp)) {
         this.hitThisSwing.add(target.id);
         this.strike(target, me, P.punch.damage[i], P.punch.force[i], this.combo === 3);
       }

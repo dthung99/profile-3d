@@ -46,6 +46,8 @@ interface Wave {
   at: Vec3;
   r: number;
   hit: boolean;
+  by: string;
+  damage: number;
 }
 
 /**
@@ -83,6 +85,14 @@ export const creaturesFeature: Feature = {
       return c;
     });
 
+    // World levels (set by city): each world's enemies follow its level.
+    ctx.state.watch('worldLevels', (levels) => {
+      for (const c of all) {
+        const l = levels[c.spawn.world ?? ''] ?? 0;
+        if (c.level !== l) c.setLevel(l);
+      }
+    });
+
     const shots = new Shots(ctx);
     const waves: Wave[] = [];
     const boss = new BossBar();
@@ -91,7 +101,7 @@ export const creaturesFeature: Feature = {
     const actor = () => ctx.actor.get();
     const world: CreatureWorld = {
       prey: () => (ctx.state.get('mode') === 'play' ? (actor()?.position() ?? null) : null),
-      hurt: (from, damage, force, knockdown) => hurt(ctx, from, damage, force, knockdown),
+      hurt: (by, from, damage, force, knockdown) => hurt(ctx, by, from, damage, force, knockdown),
       shoot: (from, to, c) => {
         ctx.sfx.play(...SOUNDS.shoot);
         shots.fire(from, to, c.spawn.skin);
@@ -103,8 +113,7 @@ export const creaturesFeature: Feature = {
         mesh.material = ringMat;
         mesh.isPickable = false;
         mesh.position.set(at.x, at.y + 0.15, at.z);
-        void c;
-        waves.push({ mesh, at, r: 1, hit: false });
+        waves.push({ mesh, at, r: 1, hit: false, by: c.id, damage: c.damage });
       },
     };
 
@@ -124,7 +133,7 @@ export const creaturesFeature: Feature = {
           if (!me || Math.hypot(s.x - me.x, s.y - me.y, s.z - me.z) > 30) c.revive();
         }
       }
-      shots.step(dt, (at) => hurt(ctx, at, 1, 6, false));
+      shots.step(dt, (at) => hurt(ctx, 'shot', at, 1, 6, false)); // too far for thorns anyway
       for (let i = waves.length - 1; i >= 0; i--) {
         const w = waves[i]!;
         w.r += WAVE_SPEED * dt;
@@ -133,7 +142,7 @@ export const creaturesFeature: Feature = {
           // Jump over the ring: only hurts if you're on the ground where it passes.
           if (Math.abs(d - w.r) < 0.6 && me.y - w.at.y < 0.6 && me.y - w.at.y > -1) {
             w.hit = true;
-            hurt(ctx, w.at, 1, 10, true);
+            hurt(ctx, w.by, w.at, w.damage, 10, true);
           }
         }
         if (w.r > WAVE_RANGE) {
@@ -164,7 +173,7 @@ export const creaturesFeature: Feature = {
   },
 };
 
-function hurt(ctx: GameContext, from: Vec3, damage: number, force: number, knockdown: boolean): void {
+function hurt(ctx: GameContext, by: string, from: Vec3, damage: number, force: number, knockdown: boolean): void {
   const actor = ctx.actor.get();
   if (!actor) return;
   const target = ctx.sim.hits.get(actor.id);
@@ -173,7 +182,7 @@ function hurt(ctx: GameContext, from: Vec3, damage: number, force: number, knock
   const dx = p.x - from.x;
   const dz = p.z - from.z;
   const d = Math.hypot(dx, dz) || 1;
-  target.onHit({ attackerId: 'creature', dirX: dx / d, dirZ: dz / d, force, damage, knockdown });
+  target.onHit({ attackerId: by, dirX: dx / d, dirZ: dz / d, force, damage, knockdown });
 }
 
 const mats = new Map<string, StandardMaterial>();

@@ -39,6 +39,8 @@ export interface Mods {
   coinMul?: number;
   /** Chance (0..1) that a hit crits for double damage (graduation cap). */
   crit?: number;
+  /** Attack range multiplier: fists, weapons, shots (Long-arm charm). */
+  reachMul?: number;
   /** Every hit you land freezes the enemy this many seconds (Frost charm, Frost Bay relic). */
   freeze?: number;
   /** Every 6th hit you land zaps one more enemy nearby (Thunder charm). */
@@ -151,6 +153,8 @@ declare module '../engine/State.ts' {
     creatureSpawns: CreatureSpawn[];
     /** Set by city: where each world lies (god view only lets you land at its checkpoints). */
     worldZones: WorldZone[];
+    /** Set by city: each world's chosen level, 0..2 (= ★..★★★). Enemies and hazards follow it. */
+    worldLevels: Record<string, number>;
     /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
     logos: { id: string; name: string }[];
   }
@@ -180,6 +184,8 @@ declare module '../engine/State.ts' {
     'loot.drop': { x: number; y: number; z: number; coins: number };
     /** A tech logo was destroyed: its badge goes to the wallet. */
     'badge.found': { id: string; name: string };
+    /** Badges won (a world level's guardian): `count` badges of a family, not tied to a logo. */
+    'badge.reward': { family: string; count: number; id: string };
     /** Draw a swing: a fading crescent of this radius and arc (radians) facing yaw. */
     'fx.slash': { x: number; y: number; z: number; yaw: number; radius: number; arc: number; color?: string };
     /** Pop-up text over a spot (CRIT!, damage numbers), rising and fading. */
@@ -194,6 +200,27 @@ declare module '../engine/State.ts' {
     'intro.done': void;
   }
 }
+
+/**
+ * Badges for beating each world's guardian at level 2 and 3 (index 1, 2; level 1 gives the relic).
+ * Sized to the shop: all of them together pay for everything (see docs/4-balance.md and the test).
+ */
+export const WORLD_REWARDS: Record<string, { family: string; count: number }[][]> = {
+  canyon: [[], [{ family: 'backend', count: 5 }], [{ family: 'backend', count: 7 }]],
+  sky: [[], [{ family: 'cloud', count: 4 }], [{ family: 'cloud', count: 6 }]],
+  frost: [[], [{ family: 'lang', count: 6 }], [{ family: 'lang', count: 7 }]],
+  ember: [
+    [],
+    [
+      { family: 'frontend', count: 3 },
+      { family: 'ai', count: 2 },
+    ],
+    [
+      { family: 'frontend', count: 3 },
+      { family: 'ai', count: 2 },
+    ],
+  ],
+};
 
 /** Interiors are built far from the street (x ≥ this): always safe, no enemies. */
 export const INTERIOR_X = 300;

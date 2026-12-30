@@ -2,7 +2,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { MOVE_FILTER, RAPIER, type Feature } from '../../engine/index.ts';
 import type { Slot } from '../../contracts/game.ts';
 import { Companion } from './companions.ts';
-import { chip, FAMILIES, familyOf, FAMILY_ORDER } from './families.ts';
+import { chip, FAMILIES, familyOf, FAMILY_ORDER, type Family } from './families.ts';
 import { ITEMS, ITEM_BY_ID, heavyOf, STARTER_COINS } from './items.ts';
 import { Looks, WEAPON_MODELS } from './looks.ts';
 import { Loot, type Collector } from './loot.ts';
@@ -163,6 +163,13 @@ export const gearFeature: Feature = {
       const f = familyOf(name);
       ctx.sfx.play(...SOUNDS.badge);
       ctx.hud.toast(`${chip(f)} <b>${name}</b> badge! <small>${FAMILIES[f].name}</small>`, 2600);
+    });
+    ctx.bus.on('badge.reward', ({ id, family, count }) => {
+      if (!(family in FAMILIES)) return;
+      const f = family as Family;
+      if (!wallet.addReward(id, f, count)) return;
+      ctx.sfx.play(...SOUNDS.badge);
+      ctx.hud.toast(`${chip(f)} <b>+${count} ${FAMILIES[f].name}</b> badges!`, 3200);
     });
     ctx.bus.on('player.attack', ({ x, y, z, yaw, heavy }) => {
       const id = ctx.state.get('loadout')?.weapon?.id;

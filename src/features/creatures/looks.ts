@@ -2,6 +2,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import type { Scene } from '@babylonjs/core/scene';
 import type { CreatureKind, CreatureSkin } from '../../contracts/game.ts';
@@ -46,6 +47,27 @@ export class Looks {
   /** A flyer's wing (left; mirror it for the right), flapped by the creature. */
   wing(skin: CreatureSkin): Mesh {
     return this.get(`wing:${skin}`, () => paint(shapeMesh(this.scene, 'w', WING), SKINS[skin].accent));
+  }
+
+  /** Rank ring under a levelled-up enemy: silver (level 2) or gold (level 3), 1 m wide. */
+  rankRing(level: number): Mesh {
+    const key = `ring-${level}`;
+    let m = this.cache.get(key);
+    if (!m) {
+      m = CreateDisc(`creature-${key}`, { radius: 0.5, tessellation: 20 }, this.scene);
+      m.rotation.x = Math.PI / 2;
+      m.bakeCurrentTransformIntoVertices();
+      const mat = new StandardMaterial(`creature-${key}`, this.scene);
+      const c = Color3.FromHexString(level === 2 ? '#ffc300' : '#cfd8e3');
+      mat.diffuseColor = c;
+      mat.emissiveColor = c.scale(0.6);
+      mat.alpha = 0.75;
+      m.material = mat;
+      m.isPickable = false;
+      m.setEnabled(false);
+      this.cache.set(key, m);
+    }
+    return m;
   }
 
   /** A frozen enemy's ice block: a 1 m see-through cube, sized per creature. */

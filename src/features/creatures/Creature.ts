@@ -14,7 +14,8 @@ import {
 import { ENEMY_PREFIX, type CreatureKind, type CreatureSpawn } from '../../contracts/game.ts';
 import type { Looks } from './looks.ts';
 
-/** Seconds after a freeze ends before the same enemy can freeze again. */
+/** Seconds a flyer hangs still after a swoop (time to hit it). */
+const FLYER_DAZE = 0.6;
 const FREEZE_COOLDOWN = 3;
 
 interface Stats {
@@ -28,6 +29,19 @@ interface Stats {
   /** Walking speed (m/s). */
   speed: number;
 }
+
+/**
+ * How each kind grows with the world level (index 0..2 = level 1..3).
+ * Small ones mostly get faster, tanks mostly tougher, shooters fire more often.
+ */
+const GROW: Record<CreatureKind, { hp: number[]; speed: number[] }> = {
+  hopper: { hp: [1, 1.3, 1.7], speed: [1, 1.35, 1.6] },
+  flyer: { hp: [1, 1.3, 1.7], speed: [1, 1.4, 1.7] },
+  shooter: { hp: [1, 1.6, 2.5], speed: [1, 1.3, 1.6] }, // speed = fire rate
+  charger: { hp: [1, 2, 3.2], speed: [1, 1.15, 1.3] },
+  guardian: { hp: [1, 1.6, 2.5], speed: [1, 1.15, 1.3] },
+};
+const COINS = [1, 1.5, 2.5];
 
 export const STATS: Record<CreatureKind, Stats> = {
   hopper: { hp: 3, coins: 4, radius: 0.45, half: 0.45, scale: 1, sight: 9, speed: 4 },
@@ -44,7 +58,8 @@ export interface CreatureWorld {
   /** The player's feet, when it can be attacked. */
   prey(): Vec3 | null;
   /** Hit the player (damage, push from `from`). */
-  hurt(from: Vec3, damage: number, force: number, knockdown: boolean): void;
+  /** Hit the player (`by`: this creature's id, for the Thorn charm). */
+  hurt(by: string, from: Vec3, damage: number, force: number, knockdown: boolean): void;
   shoot(from: Vec3, to: Vec3, c: Creature): void;
   slam(at: Vec3, c: Creature): void;
 }
@@ -56,7 +71,14 @@ export interface CreatureWorld {
 export class Creature implements Hittable {
   readonly id: string;
   readonly spawn: CreatureSpawn;
-  readonly stats: Stats;
+  /** This level's numbers (STATS grown by GROW). */
+  stats: Stats;
+  /** World level 0..2 (= 1..3): more health, speed and attacks. */
+  level = 0;
+  /** Speed (or fire rate) multiplier for this level. */
+  private pace = 1;
+  /** Hearts per hit (★★★ guardian: 2). */
+  damage = 1;
   readonly radius: number;
   readonly halfHeight: number;
   readonly root: TransformNode;
@@ -90,6 +112,17 @@ export class Creature implements Hittable {
   private stun = 0;
   /** After a freeze, a while before the next can land (no freezing a boss forever). */
   private thaw = 0;
+  private daze = 0;
+  /** Shooter: shots left in this burst, and the gap to the next. */
+  private burst = 0;
+  private burstGap = 0;
+  /** Hopper: hops since the last long leap. Charger / guardian: the dash turned once already. */
+  private hops = 0;
+  private turned = false;
+  /** Flyer ★★★: time to the next dropped rock. Guardian ★★★: a second leap is coming. */
+  private rockCool = 2;
+  private combo = false;
+  private ring: InstancedMesh | null = null;
   private ice: InstancedMesh | null = null;
   private readonly looks: Looks;
   private readonly body: RigidBody;
@@ -99,7 +132,7 @@ export class Creature implements Hittable {
 
   constructor(spawn: CreatureSpawn, looks: Looks, scene: Scene, world: World) {
     this.spawn = spawn;
-    this.stats = STATS[spawn.kind];
+    this.stats = { ...STATS[spawn.kind] };
     this.id = `${ENEMY_PREFIX}${spawn.id}`;
     this.hp = this.stats.hp;
     this.radius = this.stats.radius;
@@ -254,8 +287,16 @@ export class Creature implements Hittable {
       case 'shooter':
         if (sees && prey) {
           this.face(dx, dz, dt, 5);
+          // Level 2: a 3-shot burst; level 3: 4 shots.
+          this.burstGap -= dt;
           if (this.cool <= 0) {
-            this.cool = 2.1;
+            this.cool = 2.1 / this.pace;
+            this.burst = [1, 3, 4][this.level]!;
+            this.burstGap = 0;
+          }
+          if (this.burst > 0 && this.burstGap <= 0) {
+            this.burst--;
+            this.burstGap = 0.2;
             this.squash = 0.15;
             w.shoot({ x: this.x, y: this.y + 0.9 * this.stats.scale, z: this.z }, { ...prey, y: prey.y + 0.9 }, this);
           }
@@ -286,7 +327,9 @@ export class Creature implements Hittable {
         this.vx *= 0.3;
         this.vz *= 0.3;
         this.squash = 0.18;
-        if (prey && dist < 1.4 && Math.abs(prey.y - s.y) < 1.2) w.hurt(this.feet(), 1, 7, false);
+        if (prey && dist < 1.4 && Math.abs(prey.y - s.y) < 1.2) w.hurt(this.id, this.feet(), this.damage, 7, false);
+        // Level 3: a quick second hop right after landing near you.
+        if (this.level === 2 && sees && this.hops % 2 === 1) this.timer = 0.12;
       }
       return;
     }
@@ -295,10 +338,14 @@ export class Creature implements Hittable {
     // Hop: at you when it sees you (short and quick), else somewhere around home.
     let gx: number;
     let gz: number;
+    let leap = false;
     if (sees && prey) {
       gx = prey.x;
       gz = prey.z;
-      this.timer = 0.55;
+      this.timer = 0.55 / this.pace;
+      this.hops++;
+      // Level 2+: every third hop is a long leap at you (from up to ~5 m).
+      leap = this.level > 0 && this.hops % 3 === 0 && dist > 2.6;
     } else {
       const a = Math.random() * Math.PI * 2;
       gx = s.x + Math.cos(a) * s.r * Math.random();
@@ -308,11 +355,11 @@ export class Creature implements Hittable {
     const ddx = gx - this.x;
     const ddz = gz - this.z;
     const d = Math.hypot(ddx, ddz) || 1;
-    const reach = Math.min(d, sees ? 2.6 : 1.8);
-    const air = 0.55;
+    const reach = Math.min(d, leap ? 5.5 : sees ? 2.6 : 1.8);
+    const air = leap ? 0.7 : 0.55;
     this.vx = (ddx / d) * (reach / air);
     this.vz = (ddz / d) * (reach / air);
-    this.vy = 8;
+    this.vy = leap ? 10.5 : 8;
     this.y = s.y + 0.002;
     this.yaw = Math.atan2(ddx, ddz);
   }
@@ -334,22 +381,35 @@ export class Creature implements Hittable {
           this.mode = 'dash';
           this.timer = 0.9;
           this.hitDone = false;
-          this.vx = Math.sin(this.yaw) * 13;
-          this.vz = Math.cos(this.yaw) * 13;
+          this.turned = false;
+          const v = 13 * [1, 1.3, 1.5][this.level]!;
+          this.vx = Math.sin(this.yaw) * v;
+          this.vz = Math.cos(this.yaw) * v;
         }
         return this.slide(dt, 10);
       case 'dash': {
+        // Level 2+: halfway through, the charge turns once toward you.
+        if (this.level > 0 && !this.turned && this.timer < 0.5 && prey && !this.hitDone) {
+          this.turned = true;
+          const v = Math.hypot(this.vx, this.vz);
+          const d = dist || 1;
+          this.vx = (dx / d) * v;
+          this.vz = (dz / d) * v;
+          this.yaw = Math.atan2(dx, dz);
+        }
         this.x += this.vx * dt;
         this.z += this.vz * dt;
         const out = this.clampHome(1.5);
         if (!this.hitDone && prey && dist < this.radius + 0.7 && Math.abs(prey.y - this.spawn.y) < 1.4) {
           this.hitDone = true;
-          w.hurt(this.feet(), 1, 13, true);
+          w.hurt(this.id, this.feet(), this.damage, 13, true);
         }
         if (this.timer <= 0 || out) {
           this.mode = 'recover';
           this.timer = 1.3;
           this.squash = 0.2;
+          // Level 3: the charge ends in a ground slam (jump the ring).
+          if (this.level === 2) w.slam(this.feet(), this);
         }
         return;
       }
@@ -359,8 +419,8 @@ export class Creature implements Hittable {
     }
     if (sees && prey && this.cool <= 0 && dist > 1.5) {
       this.mode = 'windup';
-      this.timer = 0.75;
-      this.cool = 2.2;
+      this.timer = 0.75 / this.pace;
+      this.cool = 2.2 / this.pace;
       return;
     }
     if (sees && prey) this.face(dx, dz, dt, 4);
@@ -374,10 +434,11 @@ export class Creature implements Hittable {
       const ty = this.target.y - this.y;
       const tz = this.target.z - this.z;
       const d = Math.hypot(tx, ty, tz);
-      const v = 11;
+      const v = 11 * this.pace; // level 2+: a faster dive
       if (d < 0.6 || this.timer <= 0) {
         this.mode = 'rise';
         this.timer = 2.5;
+        this.daze = FLYER_DAZE;
       } else {
         this.x += (tx / d) * v * dt;
         this.y += (ty / d) * v * dt;
@@ -386,10 +447,16 @@ export class Creature implements Hittable {
       }
       if (!this.hitDone && prey && Math.hypot(prey.x - this.x, prey.y + 0.8 - this.y, prey.z - this.z) < 1.1) {
         this.hitDone = true;
-        w.hurt(this.feet(), 1, 9, false);
+        w.hurt(this.id, this.feet(), this.damage, 9, false);
         this.mode = 'rise';
         this.timer = 2.5;
+        this.daze = FLYER_DAZE;
       }
+      return;
+    }
+    // Dazed right after a swoop: hangs low for a moment, your window to hit it.
+    if (this.daze > 0) {
+      this.daze -= dt;
       return;
     }
     // Circle home at its own height (rise back there after a swoop).
@@ -403,12 +470,18 @@ export class Creature implements Hittable {
     this.y += (hy - this.y) * k;
     this.z += (hz - this.z) * k;
     this.face(hx - this.x || -Math.sin(a), hz - this.z || Math.cos(a), dt, 4);
+    // Level 3: drops a rock on you while it circles.
+    this.rockCool -= dt;
+    if (this.level === 2 && sees && prey && this.rockCool <= 0) {
+      this.rockCool = 2.5;
+      w.shoot({ x: this.x, y: this.y - 0.3, z: this.z }, { ...prey, y: prey.y + 0.5 }, this);
+    }
     if (this.mode === 'rise' && this.timer > 0) return;
     this.mode = 'idle';
     if (sees && prey && this.cool <= 0) {
       this.mode = 'swoop';
       this.timer = 2.2;
-      this.cool = 3.5;
+      this.cool = 3.5 / this.pace;
       this.hitDone = false;
       this.target = { x: prey.x, y: prey.y + 0.7, z: prey.z };
     }
@@ -433,8 +506,32 @@ export class Creature implements Hittable {
         this.vy = 0;
         this.squash = 0.3;
         w.slam(this.feet(), this);
+        // Level 3: leaps again straight away (a double slam).
+        if (this.level === 2 && !this.combo) {
+          this.combo = true;
+          this.vy = 9;
+          this.y = s.y + 0.01;
+          return;
+        }
+        this.combo = false;
         this.mode = 'recover';
         this.timer = 1.1;
+      }
+      return;
+    }
+    if (this.mode === 'dash') {
+      // Level 2+: a charge across the arena.
+      this.x += this.vx * dt;
+      this.z += this.vz * dt;
+      const out = this.clampHome(2.5);
+      if (!this.hitDone && prey && dist < this.radius + 0.8 && Math.abs(prey.y - s.y) < 1.8) {
+        this.hitDone = true;
+        w.hurt(this.id, this.feet(), this.damage, 14, true);
+      }
+      if (this.timer <= 0 || out) {
+        this.mode = 'recover';
+        this.timer = 1.2;
+        this.squash = 0.2;
       }
       return;
     }
@@ -445,11 +542,19 @@ export class Creature implements Hittable {
     if (!sees || !prey) return this.wander(dt);
     this.face(dx, dz, dt, 3);
     if (this.cool <= 0) {
-      this.cool = dist < 2.5 ? 1.6 : 3.4;
+      this.cool = (dist < 2.5 ? 1.6 : 3.4) / this.pace;
       if (dist < 2.6) {
         // A swipe at close range.
         this.squash = 0.2;
-        w.hurt(this.feet(), 1, 11, true);
+        w.hurt(this.id, this.feet(), this.damage, 11, true);
+      } else if (this.level > 0 && dist > 4.5 && Math.random() < 0.45) {
+        this.mode = 'dash';
+        this.timer = 0.8;
+        this.hitDone = false;
+        const d = dist || 1;
+        this.vx = (dx / d) * 12;
+        this.vz = (dz / d) * 12;
+        this.squash = 0.15;
       } else {
         this.mode = 'windup';
         this.vy = 10;
@@ -553,6 +658,35 @@ export class Creature implements Hittable {
     this.root.scaling.set(sc * (1 + sq * 0.6), sc * (1 - sq), sc * (1 + sq * 0.6));
   }
 
+  /** Switch to a world level (0..2): new numbers, a rank ring, back home at full health. */
+  setLevel(level: number): void {
+    const k = this.spawn.kind;
+    const base = STATS[k];
+    this.level = level;
+    this.pace = GROW[k].speed[level]!;
+    this.stats = {
+      ...base,
+      hp: Math.round(base.hp * GROW[k].hp[level]!),
+      speed: base.speed * this.pace,
+      coins: Math.round(base.coins * COINS[level]!),
+    };
+    this.damage = k === 'guardian' && level === 2 ? 2 : 1;
+    if (level > 0 && !this.ring) {
+      this.ring = this.looks.rankRing(level).createInstance(`ring-${this.id}`);
+      this.ring.parent = this.root;
+    } else if (this.ring) {
+      this.ring.dispose();
+      this.ring = level > 0 ? this.looks.rankRing(level).createInstance(`ring-${this.id}`) : null;
+      if (this.ring) this.ring.parent = this.root;
+    }
+    if (this.ring) {
+      const sc = 1 / this.stats.scale;
+      this.ring.scaling.setAll(this.radius * 1.7 * sc);
+      this.ring.position.y = 0.03 * sc;
+    }
+    this.revive();
+  }
+
   /** Back to life at home (full health). */
   revive(): void {
     const s = this.spawn;
@@ -564,6 +698,9 @@ export class Creature implements Hittable {
     this.crits = 0;
     this.mode = 'idle';
     this.timer = 1;
+    this.burst = 0;
+    this.combo = false;
+    this.frozen(false, true);
     this.collider.setEnabled(this.active);
     this.body.setTranslation({ x: s.x, y: s.y + this.halfHeight, z: s.z }, true);
   }
