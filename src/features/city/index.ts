@@ -220,6 +220,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       places.push(...city.worlds.places);
       ctx.state.set('places', places);
       ctx.state.set('creatureSpawns', city.worlds.creatures);
+      ctx.state.set('worldZones', city.worlds.zones);
 
       // Tech logos: smash for badges (ids stay stable as long as the house and its logo order do).
       breakableLogos(

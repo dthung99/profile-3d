@@ -10,7 +10,16 @@ export const PLAYER_BINDINGS = {
   'player.attack': ['KeyC'],
   'player.heavy': ['KeyX'],
   'player.dash': ['KeyZ'],
+  // Camera while you run (arrows move): A/D turn it, W/S tilt it.
+  'camera.left': ['KeyA'],
+  'camera.right': ['KeyD'],
+  'camera.up': ['KeyW'],
+  'camera.down': ['KeyS'],
 } as const satisfies Bindings;
+
+/** Camera speed with A/D (radians a second) and W/S. */
+export const CAMERA_TURN_SPEED = 2.2;
+export const CAMERA_TILT_SPEED = 1.2;
 
 export type PlayerAction = keyof typeof PLAYER_BINDINGS;
 

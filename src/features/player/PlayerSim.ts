@@ -17,6 +17,9 @@ import type { PlayerInput } from './input.ts';
 import { MOVES, POUND, type MoveId } from './moves.ts';
 import { PLAYER as P } from './tuning.ts';
 
+/** Rays for the ground start this high: above the tallest world (Sky Isles' top is ~40 m). */
+const GROUND_PROBE = 120;
+
 export type PlayerState =
   | 'idle'
   | 'walk'
@@ -794,14 +797,14 @@ export class PlayerSim implements Hittable {
   /** Height to stand at over (x, z): the ground top + half the capsule, or null over the void. */
   groundAt(x: number, z: number): number | null {
     const hit = this.sim.world.castRay(
-      new RAPIER.Ray({ x, y: 30, z }, { x: 0, y: -1, z: 0 }),
-      60,
+      new RAPIER.Ray({ x, y: GROUND_PROBE, z }, { x: 0, y: -1, z: 0 }),
+      GROUND_PROBE + 10,
       true,
       undefined,
       undefined,
       this.collider,
     );
-    return hit ? 30 - hit.timeOfImpact + P.halfHeight + P.radius + 0.05 : null;
+    return hit ? GROUND_PROBE - hit.timeOfImpact + P.halfHeight + P.radius + 0.05 : null;
   }
 
   /** Gravity: stronger on the way down, and on the way up once jump is let go (short hop). */

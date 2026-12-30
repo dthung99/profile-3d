@@ -1,13 +1,20 @@
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import type { Feature, GameContext, Interactable } from '../../engine/index.ts';
-import type { Place } from '../../contracts/game.ts';
+import { RAPIER, type Feature, type GameContext, type Interactable } from '../../engine/index.ts';
+import { worldAt, type Place } from '../../contracts/game.ts';
 
 /** Free camera speed (m/s); hold the run key (double-tap) for more. */
 const FLY_SPEED = 22;
 /** Content rings farther than this from the camera's focus get no button. */
 const RING_RANGE = 48;
-const GOD_VIEW = { zoom: 24, maxZoom: 50, beta: 0.9 };
+const GOD_VIEW = { zoom: 24, maxZoom: 110, beta: 0.9 };
+/** God view never tilts down to the horizon (the ground hides everything there). */
+const GOD_MAX_BETA = 1.25;
+/** Raise / lower the camera above the ground (m/s), and how far. */
+const LIFT_SPEED = 18;
+const LIFT_RANGE = { min: -80, max: 80 };
+/** Never look below the sea. */
+const FLOOR_Y = -1;
 const DEAD_LINES = {
   self: 'You pressed K. Gods are made, not born.',
   hit: 'The skeletons got you. Happens to the best of us.',
@@ -23,6 +30,7 @@ export const godFeature: Feature = {
   setup(ctx) {
     ctx.state.set('mode', 'play');
     const ghost = new TransformNode('god-ghost', ctx.scene);
+    ctx.actions.bind({ 'god.up': ['KeyE', 'PageUp'], 'god.down': ['KeyQ', 'PageDown'] });
     const ui = new GodUi(ctx, () => descend());
     let hideBanner: (() => void) | null = null;
     let closeIntro: (() => void) | null = null;
@@ -52,16 +60,45 @@ export const godFeature: Feature = {
       }, 1700);
     });
 
+    // The ghost (what the camera orbits) rides the ground as you move, plus a lift you set with
+    // Q / E: over the mesa or the sky temple you look at the top, not inside the rock.
+    let lift = 0;
+    const groundY = (x: number, z: number): number | null => {
+      const hit = ctx.sim.world.castRay(new RAPIER.Ray({ x, y: 120, z }, { x: 0, y: -1, z: 0 }), 130, true);
+      return hit ? Math.max(0, 120 - hit.timeOfImpact) + 1 : null;
+    };
+    const place = (x: number, z: number) => ghost.position.set(x, Math.max(FLOOR_Y, (groundY(x, z) ?? 1) + lift), z);
+
     const enter = () => {
       const f = ctx.camera.focus();
-      ghost.position.set(f.x, 1, f.z);
+      place(f.x, f.z);
       ctx.camera.follow(ghost, 0);
       ctx.camera.setView(GOD_VIEW);
+      ctx.camera.camera.upperBetaLimit = GOD_MAX_BETA;
       ctx.camera.collide = false; // fly over roofs without the camera snapping in
       ctx.camera.setRotateButtons([0]); // left drag turns, right/middle drag moves the map
       ctx.interactions.enabled = false;
       ctx.state.set('mode', 'god');
       ui.show(true);
+    };
+
+    // In a world you can look anywhere, but you land only where you've been: its last checkpoint
+    // (kept in the save), else its entrance. No skipping the climb.
+    type Spot = { x: number; y: number; z: number };
+    ctx.bus.on('player.checkpoint', (at) => {
+      const w = worldAt(ctx.state.get('worldZones') ?? [], at.x, at.z);
+      if (!w) return;
+      const key = `checkpoint.${w.id}`;
+      const old = ctx.save.get<Spot | null>(key, null);
+      if (old && Math.hypot(old.x - at.x, old.y - at.y, old.z - at.z) < 0.5) return; // still standing there
+      ctx.save.set(key, { x: at.x, y: at.y, z: at.z });
+    });
+    const landing = (x: number, z: number, yaw: number) => {
+      const w = worldAt(ctx.state.get('worldZones') ?? [], x, z);
+      if (!w) return { x, z, yaw };
+      const cp = ctx.save.get<Spot | null>(`checkpoint.${w.id}`, null);
+      ctx.hud.toast(cp ? `🚩 ${w.name}: back at your last checkpoint` : `${w.name}: from the start`, 2500);
+      return cp ? { ...cp, yaw: w.entry.yaw } : { ...w.entry };
     };
 
     const descend = () => {
@@ -71,11 +108,12 @@ export const godFeature: Feature = {
       void ctx.transition(() => {
         const cam = ctx.camera.camera;
         const yaw = Math.atan2(-Math.cos(cam.alpha), -Math.sin(cam.alpha)); // face away from the camera
-        ctx.bus.emit('player.revive', { x: ghost.position.x, z: ghost.position.z, yaw });
+        ctx.bus.emit('player.revive', landing(ghost.position.x, ghost.position.z, yaw));
         const node = ctx.actor.get()?.node;
         if (node) ctx.camera.follow(node);
         ctx.interactions.enabled = true;
         ctx.camera.collide = true;
+        ctx.camera.camera.upperBetaLimit = 1.5;
         ctx.camera.setRotateButtons([0, 2]);
         ctx.state.set('mode', 'play');
       });
@@ -83,7 +121,7 @@ export const godFeature: Feature = {
 
     const flyTo = (p: { x: number; z: number; yaw: number }) =>
       void ctx.transition(() => {
-        ghost.position.set(p.x, 1, p.z);
+        place(p.x, p.z);
         ctx.camera.setBehind(p.yaw);
       });
     ui.onPlace = flyTo;
@@ -103,6 +141,13 @@ export const godFeature: Feature = {
       const speed = FLY_SPEED * (a.isDown('player.dash') ? 2.5 : 1);
       ghost.position.x += move.x * speed * dt;
       ghost.position.z += move.z * speed * dt;
+      // Q / E (or the ▲▼ buttons): lift above the ground. Then glide with the ground.
+      lift = Math.min(LIFT_RANGE.max, Math.max(LIFT_RANGE.min, lift + a.axis('god.down', 'god.up') * LIFT_SPEED * dt));
+      const ground = groundY(ghost.position.x, ghost.position.z);
+      // Q stops at the sea, so E answers at once (no lift "owed" below the water).
+      if (ground !== null) lift = Math.max(lift, FLOOR_Y - ground);
+      if (ground !== null)
+        ghost.position.y += (Math.max(FLOOR_Y, ground + lift) - ghost.position.y) * Math.min(1, dt * 5);
       ui.update(ghost.position);
     });
 
@@ -169,10 +214,16 @@ class GodUi {
     const groups = new Map<string, Place[]>();
     for (const p of places) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
     this.side.innerHTML = `
-      <header><span class="god-eye">👁</span><div><b>God view</b><small>Move: arrows · right-drag</small></div>
+      <header><span class="god-eye">👁</span><div><b>God view</b><small>Move: arrows · right-drag · up/down: E / Q</small></div>
         <button type="button" class="god-toggle" aria-expanded="false">📍 Places</button></header>
       <nav></nav>
-      <footer><button type="button" class="game-btn descend">⬇ Descend here <kbd>K</kbd></button></footer>`;
+      <footer>
+        <div class="god-lift">
+          <button type="button" class="game-btn" data-lift="god.up" title="Camera up (E)">▲ Up</button>
+          <button type="button" class="game-btn" data-lift="god.down" title="Camera down (Q)">▼ Down</button>
+        </div>
+        <button type="button" class="game-btn descend">⬇ Descend here <kbd>K</kbd></button>
+      </footer>`;
     const nav = this.side.querySelector('nav')!;
     for (const [group, list] of groups) {
       const h = document.createElement('h4');
@@ -192,6 +243,18 @@ class GodUi {
       }
     }
     this.side.querySelector('.descend')!.addEventListener('click', () => descend());
+    // Hold to move up or down (mouse or finger).
+    for (const b of this.side.querySelectorAll<HTMLButtonElement>('[data-lift]')) {
+      const action = b.dataset.lift!;
+      const stop = () => this.ctx.actions.hold(action, 0);
+      b.addEventListener('pointerdown', (e) => {
+        b.setPointerCapture(e.pointerId);
+        this.ctx.actions.hold(action, 1);
+      });
+      b.addEventListener('pointerup', stop);
+      b.addEventListener('pointercancel', stop);
+      b.addEventListener('lostpointercapture', stop);
+    }
     // Phones: the list can fold away (only the header and Descend show), to see more of the town.
     this.side
       .querySelector('.god-toggle')!

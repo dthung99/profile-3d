@@ -79,6 +79,33 @@ export interface Zone {
 
 export type GameMode = 'play' | 'dead' | 'god';
 
+/**
+ * One world's ground: a box in its own frame, from the bridge landing (x, z) facing (fx, fz):
+ * forward in [-back, ahead], sideways within ±half. `entry` is where you land with no checkpoint.
+ */
+export interface WorldZone {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  fx: number;
+  fz: number;
+  back: number;
+  ahead: number;
+  half: number;
+  entry: { x: number; z: number; yaw: number };
+}
+
+/** The world a point lies in, if any. */
+export function worldAt(zones: readonly WorldZone[], x: number, z: number): WorldZone | null {
+  for (const w of zones) {
+    const f = (x - w.x) * w.fx + (z - w.z) * w.fz;
+    const r = (x - w.x) * w.fz - (z - w.z) * w.fx;
+    if (f >= -w.back && f <= w.ahead && Math.abs(r) <= w.half) return w;
+  }
+  return null;
+}
+
 /** The worlds' enemies: how they act (kind) and look (skin, the world's element). */
 export type CreatureKind = 'hopper' | 'shooter' | 'charger' | 'flyer' | 'guardian';
 export type CreatureSkin = 'air' | 'water' | 'fire' | 'earth';
@@ -114,6 +141,8 @@ declare module '../engine/State.ts' {
     npcZones: (Zone & { kind: 'street' | 'guard' })[];
     /** Set by city: the worlds' enemies (the creatures feature brings them to life). */
     creatureSpawns: CreatureSpawn[];
+    /** Set by city: where each world lies (god view only lets you land at its checkpoints). */
+    worldZones: WorldZone[];
     /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
     logos: { id: string; name: string }[];
   }
@@ -123,7 +152,8 @@ declare module '../engine/State.ts' {
     /** The player died (any cause). */
     'player.dead': { cause: 'self' | 'hit' };
     /** Stand up here (god view "Descend"). */
-    'player.revive': { x: number; z: number; yaw: number };
+    /** Stand up at (x, z): on the ground there, or at height `y` when given (a checkpoint). */
+    'player.revive': { x: number; y?: number; z: number; yaw: number };
     /** A weapon swing reached its hit moment. */
     'player.attack': { x: number; y: number; z: number; yaw: number; heavy?: boolean };
     /** A fall (into the sea, off a sky island) now puts the player back here. */

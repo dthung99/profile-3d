@@ -1,5 +1,5 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import type { Feature, Vec3 } from '../../engine/index.ts';
+import { MOVE_FILTER, RAPIER, type Feature, type Vec3 } from '../../engine/index.ts';
 import type { Slot } from '../../contracts/game.ts';
 import { Companion } from './companions.ts';
 import { chip, FAMILIES, familyOf, FAMILY_ORDER } from './families.ts';
@@ -40,7 +40,18 @@ export const gearFeature: Feature = {
       setTimeout(() => ctx.hud.toast('🧪 Dev: every item unlocked', 2500), 1500);
     }
     const looks = new Looks(ctx.scene, ctx.models);
-    const loot = new Loot(ctx.scene);
+    // Coins land on whatever is below them: a ray down, skipping characters and sensors.
+    const down = { x: 0, y: -1, z: 0 };
+    const loot = new Loot(ctx.scene, (x, y, z) => {
+      const hit = ctx.sim.world.castRay(
+        new RAPIER.Ray({ x, y, z }, down),
+        60,
+        true,
+        RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+        MOVE_FILTER,
+      );
+      return hit ? y - hit.timeOfImpact : null;
+    });
     let fraction = 0;
     let lastCoinSound = 0;
     const addCoins = (v: number) => {

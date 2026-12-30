@@ -32,7 +32,11 @@ export class Loot {
   private readonly big: Mesh;
   private t = 0;
 
-  constructor(scene: Scene) {
+  /** Top of whatever is below (x, y, z), or null over the void (see gear/index). */
+  private readonly floorAt: (x: number, y: number, z: number) => number | null;
+
+  constructor(scene: Scene, floorAt: (x: number, y: number, z: number) => number | null = () => 0) {
+    this.floorAt = floorAt;
     const mat = new StandardMaterial('coin', scene);
     mat.diffuseColor = Color3.FromHexString('#ffd166');
     mat.emissiveColor = Color3.FromHexString('#b8860b').scale(0.6);
@@ -133,6 +137,9 @@ export class Loot {
         c.x += c.vx * dt;
         c.y += c.vy * dt;
         c.z += c.vz * dt;
+        // Land on what's really below (a rock in a world, a roof), not the town's ground level.
+        c.floor = (this.floorAt(c.x, c.y + 0.4, c.z) ?? -50) + 0.2;
+        if (c.y < -3) c.age = LIFETIME + 1; // fell in the sea
         if (c.y < c.floor) {
           c.y = c.floor;
           c.vy = Math.abs(c.vy) > 2 ? -c.vy * 0.45 : 0;

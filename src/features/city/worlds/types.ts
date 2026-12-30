@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../../engine/index.ts';
-import type { CreatureSpawn, Place } from '../../../contracts/game.ts';
+import type { CreatureSpawn, Place, WorldZone } from '../../../contracts/game.ts';
 
 export interface Town {
   halfX: number;
@@ -32,4 +32,5 @@ export interface BuiltWorld {
 export interface WorldsOut {
   places: Place[];
   creatures: CreatureSpawn[];
+  zones: WorldZone[];
 }

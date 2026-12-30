@@ -56,7 +56,7 @@ export function buildWorlds(ctx: GameContext, b: Builder, town: Town): WorldsOut
   buildSea(ctx);
   const hazards = new Hazards(ctx);
   const relics = new Relics(ctx, b, hazards);
-  const out: WorldsOut = { places: [], creatures: [] };
+  const out: WorldsOut = { places: [], creatures: [], zones: [] };
   for (const s of sites(town)) {
     bridge(b, s);
     const rand = rng(s.id.length * 977 + s.id.charCodeAt(0));
@@ -81,6 +81,21 @@ export function buildWorlds(ctx: GameContext, b: Builder, town: Town): WorldsOut
       });
     }
     out.creatures.push(...w.creatures.map((c) => ({ ...c, world: s.id })));
+    const o = s.at(0, 0, 0);
+    const ahead = s.at(0, 0, 1);
+    const entry = w.places[0]!.at;
+    out.zones.push({
+      id: s.id,
+      name: s.name,
+      x: o.x,
+      z: o.z,
+      fx: ahead.x - o.x,
+      fz: ahead.z - o.z,
+      back: GAP, // the bridge counts as the world
+      ahead: 200,
+      half: 75,
+      entry: { x: entry.x, z: entry.z, yaw: s.yaw(0) },
+    });
   }
   return out;
 }

@@ -1315,6 +1315,15 @@ body.god-mode .hud-stats {
 .god-side footer .game-btn {
   width: 100%;
 }
+.god-lift {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.god-lift .game-btn {
+  flex: 1;
+  touch-action: none;
+}
 .npc-bubbles {
   position: fixed;
   inset: 0;

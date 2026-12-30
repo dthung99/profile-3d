@@ -1,6 +1,6 @@
 import type { Feature, Vec3 } from '../../engine/index.ts';
 import '../../contracts/game.ts';
-import { PLAYER_BINDINGS } from './bindings.ts';
+import { CAMERA_TILT_SPEED, CAMERA_TURN_SPEED, PLAYER_BINDINGS } from './bindings.ts';
 import { NO_INPUT, type PlayerInput } from './input.ts';
 import { PlayerControls } from './PlayerControls.ts';
 import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
@@ -43,6 +43,11 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       await ctx.models.load(CHARACTER_MODEL);
       ctx.actions.bind(PLAYER_BINDINGS);
       const controls = new PlayerControls(ctx.actions, ctx.camera);
+      ctx.onFrame((_, dt) => {
+        const turn = ctx.actions.axis('camera.left', 'camera.right');
+        const tilt = ctx.actions.axis('camera.up', 'camera.down');
+        if (turn || tilt) ctx.camera.orbit(turn * CAMERA_TURN_SPEED * dt, tilt * CAMERA_TILT_SPEED * dt);
+      });
       const players: Player[] = [];
 
       const add = (id: string, color: string, pos: Vec3, input: () => PlayerInput): Player => {
@@ -77,8 +82,8 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         });
       });
       ctx.bus.on('player.kill', () => me.sim.kill());
-      ctx.bus.on('player.revive', ({ x, z, yaw }) => {
-        me.sim.revive({ x, y: groundY(x, z), z }, yaw);
+      ctx.bus.on('player.revive', ({ x, y, z, yaw }) => {
+        me.sim.revive({ x, y: y ?? groundY(x, z), z }, yaw);
         me.prev = me.curr = me.sim.snapshot();
       });
       ctx.bus.on('player.checkpoint', (at) => {
