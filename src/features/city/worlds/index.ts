@@ -7,6 +7,8 @@ import type { Site, Town, WorldsOut } from './types.ts';
 import { type Builder, rng, signMesh } from '../kit.ts';
 import { Hazards } from './hazards.ts';
 import { ramp, slab } from './parts.ts';
+import { GATE_LOOK, GATES } from './gates.ts';
+import { buildPart } from '../../../engine/index.ts';
 import { buildCanyon } from './canyon.ts';
 import { buildEmber } from './ember.ts';
 import { buildFrost } from './frost.ts';
@@ -192,15 +194,21 @@ function bridge(b: Builder, s: Site): void {
     lamp.position.set(p.x, 1.6, p.z);
   }
   const archAt = sky ? s.at(0, 6, 4) : s.at(0, 0.25, 0.5);
+  // The world's own gate, designed in Blender (gates.ts): sandstone, marble, ice or basalt.
+  const gate = s.id as keyof typeof GATES;
+  const look = GATE_LOOK[gate];
+  for (const part of GATES[gate]) {
+    const m = buildPart(b.scene, part);
+    m.rotation.y = yaw;
+    m.position.set(archAt.x, archAt.y, archAt.z);
+    const hex = look.colors[part[1]] ?? s.color;
+    b.finish(m, hex, { cast: part[0] === 'b' });
+    if (look.glow.includes(part[1])) m.material = b.mat(hex, true);
+  }
   for (const side of [-1, 1]) {
     const p = s.at(side * 2.3, 0, sky ? 4 : 0.5);
-    const pillar = b.box('arch-pillar', 0.6, 4.2, 0.6, s.color);
-    pillar.position.set(p.x, archAt.y + 2.1, p.z);
-    b.boxCollider(p.x, archAt.y + 2.1, p.z, 0.3, 2.1, 0.3);
+    b.boxCollider(p.x, archAt.y + 2.1, p.z, 0.45, 2.1, 0.45);
   }
-  const beam = b.box('arch-beam', 5.6, 0.6, 0.7, s.color);
-  beam.position.set(archAt.x, archAt.y + 4.4, archAt.z);
-  beam.rotation.y = yaw;
   // Name sign over the town end, readable as you walk up.
   const sign = signMesh(b, `sign-${s.id}`, 4.4, 0.9, [{ text: `${s.icon} ${s.name}`, size: 70, bold: true }], {
     bg: '#2b2d42',

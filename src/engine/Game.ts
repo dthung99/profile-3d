@@ -1,4 +1,5 @@
 import { Engine } from '@babylonjs/core/Engines/engine';
+import { registerXray, updateXray } from './Xray.ts';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
@@ -184,6 +185,7 @@ function adaptResolution(engine: Engine): void {
 /** Boots Babylon + physics, sets up features, runs the loop. */
 export async function startGame(opts: GameOptions): Promise<GameContext> {
   await initPhysics();
+  registerXray();
 
   const phone = matchMedia('(pointer: coarse)').matches;
   const engine = new Engine(opts.canvas, true);
@@ -305,6 +307,9 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
     });
     for (const fn of frameListeners) fn(alpha, dt);
     ctx.camera.update();
+    // See-through scenery around the player while playing (not in god view).
+    const me = ctx.state.get('mode') === 'play' ? ctx.camera.camera.target : null;
+    updateXray(scene, ctx.camera.camera, me, (me?.y ?? 0) - 0.85);
     pad.update();
     // Keep the shadow box centered on what the camera looks at.
     const t = ctx.camera.camera.target;

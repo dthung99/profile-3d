@@ -4,9 +4,10 @@ import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuil
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../../engine/index.ts';
-import { WORLD_REWARDS } from '../../../contracts/game.ts';
+import { WORLD_BADGES } from '../../../contracts/game.ts';
 import type { Hazards } from './hazards.ts';
 import type { Site } from './types.ts';
+import { RELIC } from './relics.ts';
 
 const STARS = ['★', '★★', '★★★'];
 const LIT = '#ffd60a';
@@ -17,7 +18,7 @@ const FLAME = ['#ff7b00', '#ff7b00', '#c77dff'];
 /**
  * World levels (★ / ★★ / ★★★), picked with Enter at each world's arch. ★ is open from the start
  * (its guardian frees the relic); ★★ opens once you hold the relic; ★★★ once ★★ is beaten.
- * Beating the guardian at ★★ or ★★★ the first time pays that world's badges (WORLD_REWARDS).
+ * Beating the guardian at ★★ or ★★★ pays random badges every time (WORLD_BADGES).
  * The arch shows the level: lit stars, then braziers, then a gold crown and purple fire.
  * Publishes ctx.state 'worldLevels' (creatures and hazards follow it).
  */
@@ -42,10 +43,9 @@ export class WorldLevels {
     const bestKey = `world.best.${s.id}`;
     /** Highest level beaten (0 = none, 3 = all). */
     let best = ctx.save.get(bestKey, 0);
+    // Levels only go up: the relic taken → ★★, the ★★ guardian beaten → ★★★ (for good).
     const relic = () => ctx.save.get(`relics.${s.id}`, false);
-    const open = (l: number) => l === 0 || (l === 1 ? relic() || best >= 1 : best >= 2);
-    let level = ctx.save.get(key, 0);
-    if (!open(level)) level = 0;
+    let level = Math.min(2, Math.max(ctx.save.get(key, 0), relic() ? 1 : 0, best >= 2 ? 2 : 0));
     this.levels[s.id] = level;
 
     // ---- The arch's look per level ----
@@ -127,48 +127,34 @@ export class WorldLevels {
     });
 
     const set = (l: number) => {
+      if (l <= level) return;
       level = l;
       this.levels[s.id] = l;
       ctx.save.set(key, l);
-      // A new run starts at the gate.
-      ctx.bus.emit('player.checkpoint', { x: arch.x, y: arch.y + 1.2, z: arch.z });
       ctx.state.set('worldLevels', { ...this.levels });
       show();
+      ctx.bus.emit('fx.impact', { x: arch.x, y: arch.y + 4.4, z: arch.z, power: 1 + l * 0.5 });
+      ctx.hud.toast(
+        `${s.icon} ${s.name} is now ${STARS[l]}: stronger enemies, new traps. Its guardian pays ${WORLD_BADGES[l]} random badges every win.`,
+        6000,
+      );
     };
-
-    ctx.interactions.add({
-      id: `world-level-${s.id}`,
-      position: { x: arch.x, y: arch.y, z: arch.z },
-      radius: 2.6,
-      get label() {
-        return `${s.name} level ${STARS[level]} (change)`;
-      },
-      onInteract: () => {
-        const next = [1, 2, 0].map((d) => (level + d) % 3).find((l) => l !== level && open(l));
-        if (next === undefined) {
-          ctx.hud.toast(level === 0 ? '🔒 Take this world’s relic to open ★★' : '🔒 Beat ★★ to open ★★★', 2500);
-          return;
-        }
-        set(next);
-        const reward = WORLD_REWARDS[s.id]?.[next] ?? [];
-        const pays = best >= next + 1 ? 'already beaten' : reward.map((r) => `${r.count} ${r.family}`).join(' + ');
-        const what = ['the relic', `badges (${pays})`, `badges (${pays})`][next];
-        ctx.hud.toast(`${s.icon} ${s.name}: level ${STARS[next]}. Stronger enemies; the guardian gives ${what}.`, 3500);
-        ctx.bus.emit('fx.impact', { x: arch.x, y: arch.y + 4.4, z: arch.z, power: 1 + next * 0.5 });
-      },
+    ctx.bus.on('gear.grant', ({ id }) => {
+      if (id === RELIC[s.id as keyof typeof RELIC]?.item) set(1);
     });
 
-    // The guardian beaten: remember the level, pay the badges the first time.
+    // The guardian beaten: badges at ★★ / ★★★ (every time), and a level may open.
     ctx.bus.on('creature.defeated', ({ world, kind }) => {
       if (world !== s.id || kind !== 'guardian') return;
+      if (WORLD_BADGES[level]) ctx.bus.emit('badge.reward', { count: WORLD_BADGES[level] });
       const beaten = level + 1;
       if (beaten <= best) return;
       best = beaten;
       ctx.save.set(bestKey, best);
-      for (const r of WORLD_REWARDS[s.id]?.[level] ?? [])
-        ctx.bus.emit('badge.reward', { family: r.family, count: r.count, id: `${s.id}-${level}-${r.family}` });
       if (level > 0) ctx.hud.toast(`🏅 ${s.name} level ${STARS[level]} beaten!`, 3000);
+      if (level === 0) ctx.hud.toast(`${s.icon} Take the relic from the shrine: ${s.name} then turns ★★.`, 4000);
       show();
+      if (level === 1) set(2); // badges paid: on to ★★★
     });
   }
 

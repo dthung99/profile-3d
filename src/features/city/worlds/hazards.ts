@@ -3,6 +3,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import type { Collider } from '@dimforge/rapier3d';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { GameContext, Vec3 } from '../../../engine/index.ts';
@@ -23,7 +24,7 @@ export class Hazards {
   private readonly flash = new Map<string, StandardMaterial>();
   /** The world being built: traps added now belong to it (they follow its level). */
   world = '';
-  private readonly flags: { world: string; at: Vec3 }[] = [];
+  private readonly flags: { world: string; at: Vec3; off: () => boolean }[] = [];
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -50,7 +51,7 @@ export class Hazards {
 
   /** Near a checkpoint flag (4 m): aimed traps leave you alone there. */
   calm(p: Vec3): boolean {
-    return this.flags.some((f) => Math.hypot(p.x - f.at.x, p.z - f.at.z) < 4 && Math.abs(p.y - f.at.y) < 3);
+    return this.flags.some((f) => !f.off() && Math.hypot(p.x - f.at.x, p.z - f.at.z) < 4 && Math.abs(p.y - f.at.y) < 3);
   }
 
   player(): Vec3 | null {
@@ -86,11 +87,24 @@ export class Hazards {
   // ---- Traps ----
 
   /** A checkpoint flag: touch it and falls bring you back here. */
-  checkpoint(b: Builder, at: Vec3, color: string): void {
-    this.flags.push({ world: this.world, at });
-    const pole = b.box('flag-pole', 0.12, 2.6, 0.12, '#eeeeee');
+  /** A checkpoint flag. `gone3`: not there at ★★★ (checkpoints further apart). */
+  checkpoint(b: Builder, at: Vec3, color: string, gone3 = false): void {
+    const world = this.world;
+    const off = () => gone3 && this.level(world) === 2;
+    this.flags.push({ world, at, off });
+    const pole = gone3
+      ? Object.assign(CreateBox('flag-pole', { width: 0.12, height: 2.6, depth: 0.12 }, b.scene), {
+          material: b.mat('#eeeeee'),
+          isPickable: false,
+        })
+      : b.box('flag-pole', 0.12, 2.6, 0.12, '#eeeeee');
     pole.position.set(at.x, at.y + 1.3, at.z);
-    const base = b.box('flag-base', 0.7, 0.2, 0.7, '#8d99ae', { cast: false });
+    const base = gone3
+      ? Object.assign(CreateBox('flag-base', { width: 0.7, height: 0.2, depth: 0.7 }, b.scene), {
+          material: b.mat('#8d99ae'),
+          isPickable: false,
+        })
+      : b.box('flag-base', 0.7, 0.2, 0.7, '#8d99ae', { cast: false });
     base.position.set(at.x, at.y + 0.1, at.z);
     const cloth = CreateBox('flag', { width: 0.04, height: 0.6, depth: 0.9 }, b.scene);
     cloth.material = this.glow('#9aa0a6');
@@ -102,6 +116,11 @@ export class Hazards {
       at,
       step: () => {
         const p = this.player();
+        if (gone3) {
+          const on = !off();
+          if (pole.isEnabled() !== on) for (const m of [pole, base, cloth]) m.setEnabled(on);
+          if (!on) return;
+        }
         if (!p || Math.hypot(p.x - at.x, p.z - at.z) > 2.4 || Math.abs(p.y - at.y - 0.9) > 2) return;
         this.ctx.bus.emit('player.checkpoint', { x: at.x, y: at.y + 1.2, z: at.z });
         if (done) return;
@@ -495,6 +514,7 @@ export class Hazards {
           if (t > TELL && p) {
             const f = (lvl === 2 ? 20 : 14) * dt;
             this.ctx.bus.emit('player.impulse', { x: Math.sin(dir) * f, y: 0, z: Math.cos(dir) * f });
+            if (lvl === 2) this.ctx.bus.emit('player.tire', { amount: dt * 0.3 });
           }
           if (t > TELL + blow) t = -1;
           return;
@@ -524,6 +544,92 @@ export class Hazards {
         });
       },
     });
+  }
+
+  /**
+   * Parts that exist only at some levels (rockfalls, extra stones, a missing bridge): meshes
+   * and colliders switch on and off with the world's level. Meshes must not be merged.
+   */
+  levelOnly(at: Vec3, when: (level: number) => boolean, meshes: Mesh[], colliders: Collider[]): void {
+    const world = this.world;
+    let shown: boolean | null = null;
+    const sync = () => {
+      const on = when(this.level(world));
+      if (on === shown) return;
+      shown = on;
+      for (const m of meshes) m.setEnabled(on);
+      for (const c of colliders) c.setEnabled(on);
+    };
+    sync();
+    this.ctx.state.watch('worldLevels', sync);
+    this.add({ at, step: () => {} });
+  }
+
+  /**
+   * ★★+: thin ice on the frozen lake. Stand on a patch and it cracks; 1 s later it breaks and
+   * you drop into the cold water (back to the last flag). It freezes over again after 4 s.
+   * Each spot has the level it appears at (1 = ★★, 2 = ★★★).
+   */
+  thinIce(b: Builder, spots: { at: Vec3; from: number }[]): void {
+    const world = this.world;
+    const ice = this.glow('#e0fbfc');
+    const cracked = this.glow('#90a8c3');
+    const water = this.glow('#1d3557');
+    for (const { at, from } of spots) {
+      const disc = CreateDisc('thin-ice', { radius: 1.4, tessellation: 9 }, b.scene);
+      disc.rotation.x = Math.PI / 2;
+      disc.rotation.y = Math.random() * 3;
+      disc.position.set(at.x, at.y + 0.03, at.z);
+      disc.material = ice;
+      disc.isPickable = false;
+      const lines = [0, 1, 2].map((i) => {
+        const l = CreateBox('ice-crack', { width: 2.2 - i * 0.5, height: 0.06, depth: 0.02 }, b.scene);
+        l.parent = disc;
+        l.rotation.z = i * 1.1;
+        l.position.z = -0.01;
+        l.material = cracked;
+        l.isPickable = false;
+        return l;
+      });
+      let stood = 0;
+      let gone = 0;
+      this.add({
+        at,
+        step: (dt) => {
+          const on = this.level(world) >= from;
+          disc.setEnabled(on);
+          if (!on) return;
+          if (gone > 0) {
+            gone -= dt;
+            disc.material = gone > 0 ? water : ice;
+            return;
+          }
+          const p = this.player();
+          const standing = !!p && Math.hypot(p.x - at.x, p.z - at.z) < 1.3 && Math.abs(p.y - at.y) < 0.5;
+          if (standing) {
+            if (stood === 0) this.ctx.sfx.play({ from: 1800, to: 900, dur: 0.12, vol: 0.06, noise: true });
+            stood += dt;
+          } else stood = Math.max(0, stood - dt * 0.5);
+          disc.material = stood > 0 ? cracked : ice;
+          if (stood > 1) {
+            stood = 0;
+            gone = 4;
+            disc.material = water;
+            this.ctx.sfx.play({ from: 500, to: 80, dur: 0.5, vol: 0.14, noise: true });
+            this.ctx.bus.emit('fx.impact', { x: at.x, y: at.y + 0.2, z: at.z, power: 1.2 });
+            if (standing) {
+              this.ctx.bus.emit('player.plunge');
+              this.ctx.hud.toast('🧊 The thin ice broke!', 1500);
+            }
+          }
+        },
+        draw: () => {
+          const s = stood > 0 ? Math.sin(performance.now() / 30) * 0.04 : 0;
+          disc.position.x = at.x + s;
+          for (const l of lines) l.setEnabled(stood > 0.3 || gone > 0);
+        },
+      });
+    }
   }
 
   /** Wind blowing through a box: pushes you along `dir` (m/s² while inside). */

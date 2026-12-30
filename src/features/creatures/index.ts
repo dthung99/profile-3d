@@ -3,8 +3,11 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
-import type { Feature, GameContext, Vec3 } from '../../engine/index.ts';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import { MOVE_FILTER, RAPIER, type Feature, type GameContext, type Vec3 } from '../../engine/index.ts';
 import type { CreatureSkin } from '../../contracts/game.ts';
 import { Creature, type CreatureWorld } from './Creature.ts';
 import { Looks, SKINS } from './looks.ts';
@@ -39,7 +42,21 @@ interface Shot {
   vy: number;
   vz: number;
   life: number;
+  /** ★★★ shooters: where the shot was aimed (feet); it leaves a burning patch there. */
+  patch: Vec3 | null;
 }
+
+/** A spiky fire / ice ball left on the ground (★★★ shooters). */
+interface Patch {
+  mesh: InstancedMesh;
+  spikes: InstancedMesh;
+  at: Vec3;
+  life: number;
+  cool: number;
+}
+
+/** Small hoppers per world, called by ★★★ guardians and split from ★★★ hoppers. */
+const MINIONS = 8;
 
 interface Wave {
   mesh: Mesh;
@@ -61,7 +78,18 @@ export const creaturesFeature: Feature = {
     const spawns = ctx.state.get('creatureSpawns') ?? [];
     if (!spawns.length) return;
     const looks = new Looks(ctx.scene);
-    const all = spawns.map((s) => {
+    // The minion pool: hidden hoppers, one set per world, that never come back by themselves.
+    const minionOf = new Set<string>();
+    const worlds = [...new Set(spawns.map((s) => s.world ?? ''))].filter(Boolean);
+    const pool = worlds.flatMap((w) => {
+      const skin = spawns.find((s) => s.world === w)!.skin;
+      return Array.from({ length: MINIONS }, (_, i) => {
+        const id = `${w}-minion-${i}`;
+        minionOf.add(id);
+        return { id, kind: 'hopper' as const, skin, world: w, x: 0, y: -500, z: 0, r: 4 };
+      });
+    });
+    const all = [...spawns, ...pool].map((s) => {
       const c = new Creature(s, looks, ctx.scene, ctx.sim.world);
       ctx.blobShadow(c.root, c.radius * 0.9);
       c.onHurt = () => ctx.sfx.play(...SOUNDS.hit);
@@ -75,6 +103,8 @@ export const creaturesFeature: Feature = {
         ctx.bus.emit('fx.impact', { ...p, power: s.kind === 'guardian' ? 2 : 1 });
         ctx.bus.emit('loot.drop', { ...p, coins: c.stats.coins * (1 + Math.min(2, c.crits)) });
         ctx.bus.emit('creature.defeated', { id: s.id, kind: s.kind, world: s.world ?? '' });
+        // ★★★ hoppers split in two small ones.
+        if (s.kind === 'hopper' && c.level === 2 && !minionOf.has(s.id)) summon(c.feet(), c, 2);
         if (s.kind === 'guardian') {
           boss.hide();
           ctx.hud.toast(`🏆 The ${NAMES[s.world ?? ''] ?? 'guardian'} is beaten!`);
@@ -84,12 +114,33 @@ export const creaturesFeature: Feature = {
       ctx.sim.crowd.add(c.crowd);
       return c;
     });
+    const minions = all.filter((c) => minionOf.has(c.spawn.id));
+    for (const m of minions) {
+      m.minion = true;
+      m.vanish();
+    }
+    const summon = (at: Vec3, by: Creature, n: number) => {
+      let made = 0;
+      for (const m of minions) {
+        if (made >= n) break;
+        if (m.spawn.world !== by.spawn.world || m.mode !== 'dead') continue;
+        const a = Math.random() * Math.PI * 2;
+        const d = by.radius + 1.2;
+        m.setLevel(by.level);
+        m.reviveAt({ x: at.x + Math.cos(a) * d, y: at.y, z: at.z + Math.sin(a) * d });
+        m.shrink(0.65);
+        ctx.bus.emit('fx.impact', { ...m.position(), power: 0.8 });
+        made++;
+      }
+    };
 
     // World levels (set by city): each world's enemies follow its level.
     ctx.state.watch('worldLevels', (levels) => {
       for (const c of all) {
         const l = levels[c.spawn.world ?? ''] ?? 0;
-        if (c.level !== l) c.setLevel(l);
+        if (c.level === l) continue;
+        c.setLevel(l);
+        if (minionOf.has(c.spawn.id)) c.vanish();
       }
     });
 
@@ -104,8 +155,9 @@ export const creaturesFeature: Feature = {
       hurt: (by, from, damage, force, knockdown) => hurt(ctx, by, from, damage, force, knockdown),
       shoot: (from, to, c) => {
         ctx.sfx.play(...SOUNDS.shoot);
-        shots.fire(from, to, c.spawn.skin);
+        shots.fire(from, to, c.spawn.skin, c.level === 2);
       },
+      summon: (at, c, n) => summon(at, c, n),
       slam: (at, c) => {
         ctx.sfx.play(...SOUNDS.slam);
         ctx.bus.emit('fx.impact', { ...at, power: 1.5 });
@@ -128,12 +180,17 @@ export const creaturesFeature: Feature = {
         c.step(dt, world);
         c.sync();
         // Back to life once its time is up and you're not looking right at its spot.
-        if (c.mode === 'dead' && c.deadFor > RESPAWN * (c.spawn.kind === 'guardian' ? 2 : 1)) {
+        if (
+          c.mode === 'dead' &&
+          !minionOf.has(c.spawn.id) &&
+          c.deadFor > RESPAWN * (c.spawn.kind === 'guardian' ? 2 : 1)
+        ) {
           const s = c.spawn;
           if (!me || Math.hypot(s.x - me.x, s.y - me.y, s.z - me.z) > 30) c.revive();
         }
       }
       shots.step(dt, (at) => hurt(ctx, 'shot', at, 1, 6, false)); // too far for thorns anyway
+      shots.stepPatches(dt, (at) => hurt(ctx, 'shot', at, 1, 3, false));
       for (let i = waves.length - 1; i >= 0; i--) {
         const w = waves[i]!;
         w.r += WAVE_SPEED * dt;
@@ -209,7 +266,10 @@ class Shots {
     this.ctx = ctx;
   }
 
-  fire(from: Vec3, to: Vec3, skin: CreatureSkin): void {
+  private readonly patches: Patch[] = [];
+  private readonly patchBases = new Map<CreatureSkin, [Mesh, Mesh]>();
+
+  fire(from: Vec3, to: Vec3, skin: CreatureSkin, patch = false): void {
     let base = this.bases.get(skin);
     if (!base) {
       base = CreateSphere(`shot-${skin}`, { diameter: 0.45, segments: 4 }, this.ctx.scene);
@@ -233,7 +293,37 @@ class Shots {
       vy: (dy / d) * SHOT_SPEED,
       vz: (dz / d) * SHOT_SPEED,
       life: SHOT_LIFE,
+      patch: patch ? { x: to.x, y: to.y - 0.9, z: to.z } : null,
     });
+    this.skins.set(this.live[this.live.length - 1]!, skin);
+  }
+
+  private readonly skins = new WeakMap<Shot, CreatureSkin>();
+
+  /** Leave a spiky ball (fire, or ice in Frost Bay) on the ground below `at`; it hurts for 3 s. */
+  private drop(at: Vec3, skin: CreatureSkin): void {
+    // Onto the ground under the aimed spot (you may have been jumping); none if there is no ground.
+    const hit = this.ctx.sim.world.castRay(
+      new RAPIER.Ray({ x: at.x, y: at.y + 1, z: at.z }, { x: 0, y: -1, z: 0 }),
+      9,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      MOVE_FILTER,
+    );
+    if (!hit) return;
+    const ground = { x: at.x, y: at.y + 1 - hit.timeOfImpact, z: at.z };
+    let base = this.patchBases.get(skin);
+    if (!base) {
+      base = patchMeshes(this.ctx, skin);
+      this.patchBases.set(skin, base);
+    }
+    const mesh = base[0].createInstance('patch');
+    const spikes = base[1].createInstance('patch-spikes');
+    spikes.parent = mesh;
+    mesh.isPickable = spikes.isPickable = false;
+    mesh.position.set(ground.x, ground.y + 0.45, ground.z);
+    mesh.rotation.y = Math.random() * 6;
+    this.patches.push({ mesh, spikes, at: ground, life: 3, cool: 0 });
   }
 
   step(dt: number, onHit: (at: Vec3) => void): void {
@@ -250,6 +340,12 @@ class Shots {
         this.ctx.bus.emit('fx.impact', { x: s.x, y: s.y, z: s.z, power: 0.5 });
         done = true;
       }
+      // ★★★: reaching the aimed spot (or hitting you) leaves a patch there.
+      const p = s.patch;
+      if (p && (done || Math.hypot(p.x - s.x, p.y + 0.9 - s.y, p.z - s.z) < 0.8)) {
+        this.drop(p, this.skins.get(s) ?? 'earth');
+        s.patch = null;
+      }
       if (done) {
         s.mesh.dispose();
         this.live.splice(i, 1);
@@ -257,8 +353,35 @@ class Shots {
     }
   }
 
+  /** Patches tick: 1 heart a second while you stand in one. */
+  stepPatches(dt: number, onHit: (at: Vec3) => void): void {
+    const me = this.ctx.actor.get()?.position();
+    for (let i = this.patches.length - 1; i >= 0; i--) {
+      const q = this.patches[i]!;
+      q.life -= dt;
+      q.cool -= dt;
+      if (me && q.cool <= 0 && Math.hypot(me.x - q.at.x, me.z - q.at.z) < 0.95 && Math.abs(me.y - q.at.y) < 1) {
+        q.cool = 1;
+        onHit({ x: q.at.x + 0.01, y: q.at.y, z: q.at.z });
+      }
+      if (q.life <= 0) {
+        q.spikes.dispose();
+        q.mesh.dispose();
+        this.patches.splice(i, 1);
+      }
+    }
+  }
+
   render(): void {
     for (const s of this.live) s.mesh.position.set(s.x, s.y, s.z);
+    const t = performance.now() / 1000;
+    for (const q of this.patches) {
+      // Pops up, turns slowly and throbs, shrinks away at the end.
+      const k = Math.min(1, q.life * 2, (3 - q.life) * 6 + 0.2) * (1 + Math.sin(t * 9 + q.at.x) * 0.06);
+      q.mesh.scaling.setAll(k);
+      q.mesh.position.y = q.at.y + 0.45 * k;
+      q.mesh.rotation.y += 0.02;
+    }
   }
 }
 
@@ -298,4 +421,58 @@ class BossBar {
     this.shown = false;
     this.el.hidden = true;
   }
+}
+
+/**
+ * A ★★★ shooter's leftover: a spiky ball lying on the ground, glowing (fire) or icy (Frost
+ * Bay), so it reads as "don't touch". Two merged meshes per skin (core, spikes); patches are
+ * instances of both.
+ */
+function patchMeshes(ctx: GameContext, skin: CreatureSkin): [Mesh, Mesh] {
+  const scene = ctx.scene;
+  const ice = skin === 'water';
+  const core = CreateIcoSphere(`patch-core-${skin}`, { radius: 0.42, subdivisions: 1, flat: true }, scene);
+  core.material = glowMat(ctx, ice ? '#0096c7' : '#d00000');
+  // Spikes along the 12 corners of an icosahedron, plus 8 between: a sea-mine look.
+  const dirs: Vector3[] = [];
+  const g = (1 + Math.sqrt(5)) / 2;
+  for (const [x, y, z] of [
+    [-1, g, 0],
+    [1, g, 0],
+    [-1, -g, 0],
+    [1, -g, 0],
+    [0, -1, g],
+    [0, 1, g],
+    [0, -1, -g],
+    [0, 1, -g],
+    [g, 0, -1],
+    [g, 0, 1],
+    [-g, 0, -1],
+    [-g, 0, 1],
+    [1, 1, 1],
+    [-1, 1, 1],
+    [1, 1, -1],
+    [-1, 1, -1],
+    [1, -1, 1],
+    [-1, -1, 1],
+    [1, -1, -1],
+    [-1, -1, -1],
+  ] as const)
+    dirs.push(new Vector3(x, y, z).normalize());
+  const parts = dirs.map((d, i) => {
+    const h = i < 12 ? 0.55 : 0.4;
+    const m = CreateCylinder('patch-spike', { height: h, diameterTop: 0, diameterBottom: 0.2, tessellation: 4 }, scene);
+    // Base on the core's surface, pointing out along d.
+    const rot = Quaternion.FromUnitVectorsToRef(Vector3.Up(), d, new Quaternion());
+    m.bakeTransformIntoVertices(Matrix.Compose(Vector3.One(), rot, d.scale(0.36 + h / 2)));
+    return m;
+  });
+  const spikes = Mesh.MergeMeshes(parts, true)!;
+  spikes.name = `patch-spikes-${skin}`;
+  spikes.material = glowMat(ctx, ice ? '#caf0f8' : '#ffba08');
+  for (const m of [core, spikes]) {
+    m.isPickable = false;
+    m.setEnabled(false);
+  }
+  return [core, spikes];
 }

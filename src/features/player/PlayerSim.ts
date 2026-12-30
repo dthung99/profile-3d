@@ -135,6 +135,8 @@ export class PlayerSim implements Hittable {
   checkpoint: Vec3;
   /** Set when a fall put us back at the checkpoint (the feature shows it, then clears). */
   fellBack = false;
+  /** Set from outside (thin ice broke): next step goes back to the checkpoint. */
+  plunge = false;
   /** Grip of what we stand on (1 = normal, low = ice). */
   private traction = 1;
   /** Thrown up by a spring or lava: the full arc, jump held or not. */
@@ -705,7 +707,7 @@ export class PlayerSim implements Hittable {
     // Moves pass through characters (the Crowd slides them apart), but you can land on one's head.
     if (!this.grounded && this.vy <= 0) this.standOnHead(p, m, dt);
     const next = { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z };
-    if (next.y < P.fallResetY) this.fallBack(next);
+    if (next.y < P.fallResetY || this.plunge) this.fallBack(next);
     this.body.setNextKinematicTranslation(next);
   }
 
@@ -714,6 +716,7 @@ export class PlayerSim implements Hittable {
     Object.assign(next, this.checkpoint);
     this.vx = this.vy = this.vz = 0;
     this.fellBack = true;
+    this.plunge = false;
   }
 
   /** The special floor we stand on, if any (see Simulation.grounds). */
@@ -841,7 +844,7 @@ export class PlayerSim implements Hittable {
       if (this.vy < 0) this.vy = 0;
       this.grounded = true;
     } else this.grounded = false;
-    if (next.y < P.fallResetY) this.fallBack(next);
+    if (next.y < P.fallResetY || this.plunge) this.fallBack(next);
     this.body.setNextKinematicTranslation(next);
   }
 }

@@ -8,7 +8,7 @@ import { RAPIER, type Vec3 } from '../../../engine/index.ts';
 import { rng, type Builder } from '../kit.ts';
 import type { Hazards } from './hazards.ts';
 import type { BuiltWorld, Site } from './types.ts';
-import { column, Falling, loose, ramp, rock, tag, type Look } from './parts.ts';
+import { column, Falling, loose, ramp, rampLoose, rock, tag, type Look } from './parts.ts';
 
 const ASH: Look = { side: '#3d3a3a', top: '#5a4a42' };
 const BASALT: Look = { side: '#2b2b2b', top: '#6b4f3f' };
@@ -104,11 +104,21 @@ export function buildEmber(b: Builder, s: Site, hz: Hazards, rand: () => number)
   for (let i = 1; i <= SEGS; i++) {
     const y = FLOOR + ((TOP - FLOOR) * i) / SEGS;
     const next = pathAt(A0 - i * STEP, y);
-    ramp(b, prev, next, 3.1, i % 2 ? '#6b4f3f' : '#5e4537');
+    if (i === 14) {
+      // ★★★: this stretch of path has fallen away; one stepping rock is left in the gap.
+      const gap = rampLoose(b, prev, next, 3.1, '#5e4537');
+      hz.levelOnly(next, (l) => l < 2, [gap.mesh], [gap.collider]);
+      const mid = { x: (prev.x + next.x) / 2, y: (prev.y + next.y) / 2, z: (prev.z + next.z) / 2 };
+      const stone = CreateCylinder('ember-step', { height: 0.6, diameter: 1.7, tessellation: 6 }, b.scene);
+      stone.material = b.mat('#3d3a3a');
+      stone.isPickable = false;
+      stone.position.set(mid.x, mid.y - 0.3, mid.z);
+      hz.levelOnly(mid, (l) => l === 2, [stone], [b.discCollider(mid.x, mid.y - 0.3, mid.z, 0.85, 0.6)]);
+    } else ramp(b, prev, next, 3.1, i % 2 ? '#6b4f3f' : '#5e4537');
     if (i % 4 === 2)
       hz.vent(b, { x: (prev.x + next.x) / 2, y: (prev.y + next.y) / 2, z: (prev.z + next.z) / 2 }, 3.6, i * 0.21);
     if (i === 6 || i === 12) foe('shooter', next, 0);
-    if (i === 9) hz.checkpoint(b, next, s.color);
+    if (i === 9) hz.checkpoint(b, next, s.color, true);
     prev = next;
   }
   foe('hopper', pathAt(A0 - 3 * STEP, FLOOR + ((TOP - FLOOR) * 3) / SEGS), 1.5);

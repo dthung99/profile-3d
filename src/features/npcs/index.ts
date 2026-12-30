@@ -144,9 +144,22 @@ export const npcsFeature: Feature = {
       isSafe,
     };
 
+    // Name tags: a ranked fighter shows its stars and rank when you come close.
+    const tagged = new WeakMap<Npc, number>();
     ctx.sim.addSystem((dt) => {
       bones.step(dt);
       const f = ctx.camera.focus();
+      const me = ctx.actor.get()?.position();
+      const now = performance.now() / 1000;
+      if (me)
+        for (const npc of npcs) {
+          if (!npc.active || npc.def.damage <= 0 || !npc.canBeHit()) continue;
+          const p = npc.position();
+          if (Math.hypot(p.x - me.x, p.z - me.z) > 7 || now < (tagged.get(npc) ?? 0)) continue;
+          tagged.set(npc, now + 9);
+          const name = `${npc.def.id[0]!.toUpperCase()}${npc.def.id.slice(1)}`;
+          bubbles.say(npc, `<b>${'★'.repeat(npc.rank + 1)}</b> ${RANK.name[npc.rank]} ${name}`, 1.8);
+        }
       for (let i = npcs.length - 1; i >= 0; i--) {
         const npc = npcs[i]!;
         const p = npc.position();

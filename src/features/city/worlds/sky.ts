@@ -97,6 +97,29 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
   // The hardest climb of the four worlds: small stones, so every hop needs aim.
   const rockAt = (p: Vec3, rad = 1.2, look: Look = STONE) =>
     column(b, p.x, p.z, p.y, rad, look, rand, { float: true, bottom: p.y - rad * 2.2, sides: 6 });
+  // ★★+: a stone that sits still at ★ but drifts side to side from ★★ (faster at ★★★).
+  const driftAt = (p: Vec3, side: Vec3) => {
+    const m = CreateCylinder('sky-drift', { height: 0.8, diameter: 2.3, tessellation: 6 }, b.scene);
+    m.convertToFlatShadedMesh();
+    loose(b, m, '#a3b18a');
+    const plat = new Platform(
+      b,
+      m,
+      { kind: 'disc', r: 1.15, hh: 0.4 },
+      [
+        { x: p.x, y: p.y - 0.4, z: p.z },
+        { x: p.x + side.x * 2.5, y: p.y - 0.4, z: p.z + side.z * 2.5 },
+      ],
+      4,
+    );
+    plat.pace = () => [0, 1, 1.4][hz.level('sky')]!;
+    hz.add(plat);
+  };
+  const across = (() => {
+    const a = s.at(1, 0, 0);
+    const o = s.at(0, 0, 0);
+    return { x: a.x - o.x, y: 0, z: a.z - o.z };
+  })();
   // ★★★: a cracked stone that crumbles a second after you land (back after 4 s).
   const crumbleAt = (p: Vec3) => {
     const m = CreateCylinder('sky-crumble', { height: 0.8, diameter: 2.3, tessellation: 6 }, b.scene);
@@ -118,7 +141,9 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
   };
 
   // 1 → 2: plain hops to learn the rhythm.
-  hops(plates[0]!, plates[1]!, 6).forEach((p, i) => (i === 4 ? crumbleAt(p) : rockAt(p)));
+  hops(plates[0]!, plates[1]!, 6).forEach((p, i) =>
+    i === 4 ? crumbleAt(p) : i === 2 ? driftAt(p, across) : rockAt(p),
+  );
   // 2 → 3: one rock glides side to side; a spring pad halfway.
   hops(plates[1]!, plates[2]!, 6).forEach((p, i) => {
     if (i === 2) {
@@ -178,12 +203,13 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
       slab(b, p.x, p.z, p.y + 0.12, 1.4, 1.4, 0.3, '#f15bb5', { ground: SPRING, cast: false });
     } else if (i === 4) rockAt({ ...p, y: p.y + 2.5 }, 1.4);
     else if (i === 1) crumbleAt(p);
+    else if (i === 2) driftAt(p, across);
     else rockAt(p, i > 2 ? 1.05 : 1.15);
   });
 
   // Rest stops: a flag on every plate, enemies that try to knock you off.
   plates.forEach((p, i) => {
-    if (i < 4) hz.checkpoint(b, at(p, -p.rad * 0.5, -p.rad * 0.35), s.color);
+    if (i < 4) hz.checkpoint(b, at(p, -p.rad * 0.5, -p.rad * 0.35), s.color, i === 2);
   });
   foe('hopper', at(plates[0]!, 2, 2), 3);
   foe('charger', at(plates[1]!), 3);

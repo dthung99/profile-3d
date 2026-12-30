@@ -91,6 +91,8 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         me.sim.checkpoint = { ...at };
       });
       ctx.bus.on('player.heal', ({ amount }) => me.sim.heal(amount));
+      ctx.bus.on('player.plunge', () => (me.sim.plunge = true));
+      ctx.bus.on('player.tire', ({ amount }) => (me.sim.stamina = Math.max(0, me.sim.stamina - amount)));
       charms(ctx, me.sim);
       ctx.bus.on('player.impulse', ({ x, y, z, hold }) => me.sim.impulse(x, y, z, hold));
       /** Standing height at (x, z), 1 m if there is no ground. */
@@ -120,6 +122,7 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
             s.checkpoint = { ...spawn };
           }
           inWorld = world;
+          ctx.save.set('lastWorld', world); // a reload puts you back here (god/index)
         }
         if (s.fellBack) {
           s.fellBack = false;

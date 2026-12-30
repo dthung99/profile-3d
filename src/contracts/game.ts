@@ -170,6 +170,10 @@ declare module '../engine/State.ts' {
     'player.attack': { x: number; y: number; z: number; yaw: number; heavy?: boolean };
     /** A fall (into the sea, off a sky island) now puts the player back here. */
     'player.checkpoint': { x: number; y: number; z: number };
+    /** Drop through the floor (thin ice broke): back to the last checkpoint, like a fall. */
+    'player.plunge': void;
+    /** Drain wings stamina (★★★ Sky gusts), 0..1. */
+    'player.tire': { amount: number };
     /** The player fell and was put back at the last checkpoint. */
     'player.fell': { x: number; y: number; z: number };
     /** A world's enemy was beaten (a guardian opens its world's shrine). */
@@ -184,8 +188,8 @@ declare module '../engine/State.ts' {
     'loot.drop': { x: number; y: number; z: number; coins: number };
     /** A tech logo was destroyed: its badge goes to the wallet. */
     'badge.found': { id: string; name: string };
-    /** Badges won (a world level's guardian): `count` badges of a family, not tied to a logo. */
-    'badge.reward': { family: string; count: number; id: string };
+    /** Badges won (a world level's guardian): `count` badges, families rolled by the shop's needs. */
+    'badge.reward': { count: number };
     /** Draw a swing: a fading crescent of this radius and arc (radians) facing yaw. */
     'fx.slash': { x: number; y: number; z: number; yaw: number; radius: number; arc: number; color?: string };
     /** Pop-up text over a spot (CRIT!, damage numbers), rising and fading. */
@@ -202,25 +206,10 @@ declare module '../engine/State.ts' {
 }
 
 /**
- * Badges for beating each world's guardian at level 2 and 3 (index 1, 2; level 1 gives the relic).
- * Sized to the shop: all of them together pay for everything (see docs/4-balance.md and the test).
+ * Badges for each guardian win at ★ / ★★ / ★★★ (★ gives the relic). Paid every time, so the hard
+ * levels can be farmed; each badge's family is random, weighted by what the shop sells.
  */
-export const WORLD_REWARDS: Record<string, { family: string; count: number }[][]> = {
-  canyon: [[], [{ family: 'backend', count: 5 }], [{ family: 'backend', count: 7 }]],
-  sky: [[], [{ family: 'cloud', count: 4 }], [{ family: 'cloud', count: 6 }]],
-  frost: [[], [{ family: 'lang', count: 6 }], [{ family: 'lang', count: 7 }]],
-  ember: [
-    [],
-    [
-      { family: 'frontend', count: 3 },
-      { family: 'ai', count: 2 },
-    ],
-    [
-      { family: 'frontend', count: 3 },
-      { family: 'ai', count: 2 },
-    ],
-  ],
-};
+export const WORLD_BADGES = [0, 3, 5] as const;
 
 /** Interiors are built far from the street (x ≥ this): always safe, no enemies. */
 export const INTERIOR_X = 300;

@@ -62,6 +62,8 @@ export interface CreatureWorld {
   hurt(by: string, from: Vec3, damage: number, force: number, knockdown: boolean): void;
   shoot(from: Vec3, to: Vec3, c: Creature): void;
   slam(at: Vec3, c: Creature): void;
+  /** ★★★ guardian: call `n` small hoppers in around `at`. */
+  summon(at: Vec3, c: Creature, n: number): void;
 }
 
 /**
@@ -122,6 +124,10 @@ export class Creature implements Hittable {
   /** Flyer ★★★: time to the next dropped rock. Guardian ★★★: a second leap is coming. */
   private rockCool = 2;
   private combo = false;
+  /** A summoned small hopper (never calls friends itself). */
+  minion = false;
+  /** ★★★ hoppers and chargers: already called a friend this life (they come in groups). */
+  private called = false;
   private ring: InstancedMesh | null = null;
   private ice: InstancedMesh | null = null;
   private readonly looks: Looks;
@@ -280,6 +286,10 @@ export class Creature implements Hittable {
       return;
     }
 
+    if (this.level === 2 && sees && !this.called && !this.minion && (s.kind === 'hopper' || s.kind === 'charger')) {
+      this.called = true;
+      w.summon(this.feet(), this, 1);
+    }
     switch (s.kind) {
       case 'hopper':
         this.hopper(dt, w, prey, sees, dist);
@@ -535,15 +545,43 @@ export class Creature implements Hittable {
       }
       return;
     }
+    if (this.mode === 'act') {
+      // ★★★: a fast spin with arms out (a 3 m ring hurts once; jump or back off).
+      this.yaw += dt * 18;
+      if (!this.hitDone && this.timer < 0.6 && prey && dist < 3.2 && Math.abs(prey.y - s.y) < 1.6) {
+        this.hitDone = true;
+        w.hurt(this.id, this.feet(), this.damage, 12, true);
+      }
+      if (this.timer <= 0) {
+        this.mode = 'recover';
+        this.timer = 1;
+      }
+      return;
+    }
     if (this.mode === 'recover') {
       if (this.timer <= 0) this.mode = 'idle';
       return this.slide(dt, 4);
     }
     if (!sees || !prey) return this.wander(dt);
     this.face(dx, dz, dt, 3);
+    // ★★★: calls two small hoppers every 12 s.
+    if (this.level === 2) {
+      this.rockCool -= dt;
+      if (this.rockCool <= 0) {
+        this.rockCool = 12;
+        this.squash = 0.3;
+        w.summon(this.feet(), this, 2);
+      }
+    }
     if (this.cool <= 0) {
       this.cool = (dist < 2.5 ? 1.6 : 3.4) / this.pace;
-      if (dist < 2.6) {
+      if (this.level === 2 && dist < 3.5 && Math.random() < 0.5) {
+        // Spin: a short tell (squash), then 1.1 s of spinning.
+        this.mode = 'act';
+        this.timer = 1.1;
+        this.hitDone = false;
+        this.squash = 0.3;
+      } else if (dist < 2.6) {
         // A swipe at close range.
         this.squash = 0.2;
         w.hurt(this.id, this.feet(), this.damage, 11, true);
@@ -658,7 +696,10 @@ export class Creature implements Hittable {
     this.root.scaling.set(sc * (1 + sq * 0.6), sc * (1 - sq), sc * (1 + sq * 0.6));
   }
 
-  /** Switch to a world level (0..2): new numbers, a rank ring, back home at full health. */
+  /**
+   * Switch to a world level (0..2): new numbers and a rank ring. The living stay where they are
+   * at the new full health; the beaten stay beaten (they come back later at the new level).
+   */
   setLevel(level: number): void {
     const k = this.spawn.kind;
     const base = STATS[k];
@@ -684,7 +725,28 @@ export class Creature implements Hittable {
       this.ring.scaling.setAll(this.radius * 1.7 * sc);
       this.ring.position.y = 0.03 * sc;
     }
+    if (this.mode !== 'dead') this.hp = this.stats.hp;
+  }
+
+  /** A summoned minion: small and frail (call after setLevel / revive). */
+  shrink(k: number): void {
+    this.stats = { ...this.stats, scale: this.stats.scale * k, hp: Math.max(1, Math.ceil(this.stats.hp * k)) };
+    this.hp = this.stats.hp;
+  }
+
+  /** Gone with no corpse (a minion not yet called, or sent away). */
+  vanish(): void {
+    this.mode = 'dead';
+    this.deadFor = 99;
+    this.frozen(false, true);
+    this.collider.setEnabled(false);
+  }
+
+  /** Back to life at `at` (summoned). */
+  reviveAt(at: Vec3): void {
+    Object.assign(this.spawn, { x: at.x, y: at.y, z: at.z });
     this.revive();
+    this.timer = 0.5;
   }
 
   /** Back to life at home (full health). */
@@ -700,6 +762,8 @@ export class Creature implements Hittable {
     this.timer = 1;
     this.burst = 0;
     this.combo = false;
+    this.called = false;
+    this.rockCool = this.spawn.kind === 'guardian' ? 6 : 2;
     this.frozen(false, true);
     this.collider.setEnabled(this.active);
     this.body.setTranslation({ x: s.x, y: s.y + this.halfHeight, z: s.z }, true);

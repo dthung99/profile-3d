@@ -134,6 +134,27 @@ export const godFeature: Feature = {
       ghost.position.z += fz * forward - fx * right;
     };
 
+    // Coming back: if you left from inside a world, you're put back at its last checkpoint
+    // (else its entrance); from the town you start at the spawn as usual. A shared link wins.
+    // (player/index saves 'lastWorld' each time you walk into or out of a world.)
+    let restored = false;
+    ctx.onFrame(() => {
+      if (restored) return;
+      const me = ctx.actor.get();
+      const zones = ctx.state.get('worldZones');
+      if (!me || !zones || ctx.state.get('mode') !== 'play') return;
+      restored = true;
+      const id = ctx.save.get<string | null>('lastWorld', null);
+      const w = id ? zones.find((z) => z.id === id) : undefined;
+      if (w && !location.hash) {
+        const cp = ctx.save.get<Spot | null>(`checkpoint.${w.id}`, null);
+        const at = cp ?? { ...w.entry, y: undefined };
+        ctx.bus.emit('player.revive', { x: at.x, y: at.y, z: at.z, yaw: w.entry.yaw });
+        if (cp) ctx.bus.emit('player.checkpoint', cp);
+        ctx.hud.toast(cp ? `🚩 ${w.name}: back at your last checkpoint` : `${w.name}: from the start`, 2500);
+      }
+    });
+
     ctx.onFrame((_a, dt) => {
       if (ctx.state.get('mode') !== 'god') return;
       const a = ctx.actions;

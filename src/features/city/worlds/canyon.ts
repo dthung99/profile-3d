@@ -3,6 +3,8 @@ import type { CreatureSpawn } from '../../../contracts/game.ts';
 import { buildPart, type Vec3 } from '../../../engine/index.ts';
 import type { Builder } from '../kit.ts';
 import { ARCH } from './props.ts';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Collider } from '@dimforge/rapier3d';
 import type { Hazards } from './hazards.ts';
 import type { BuiltWorld, Site } from './types.ts';
 import { column, crystal, Falling, loose, Platform, ramp, rock, stairs, type Look } from './parts.ts';
@@ -64,7 +66,42 @@ export function buildCanyon(b: Builder, s: Site, hz: Hazards, rand: () => number
   // ★★+: boulders roll at you from any side in the canyon.
   hz.rollers(b, P(0, FLOOR, 19), 12);
   hz.checkpoint(b, P(3, FLOOR, 3), s.color);
-  hz.checkpoint(b, P(-3, FLOOR, 33), s.color);
+  hz.checkpoint(b, P(-3, FLOOR, 33), s.color, true);
+  // ★★+: a rockfall blocks the canyon floor; climb the ledges on the right to get over it.
+  // ★★★: the low ledge has crumbled away (a bigger jump), and a second rockfall waits further on.
+  {
+    const yaw = s.yaw(0);
+    const block = (r: number, f: number, w: number, h: number, d: number, color: string, tilt = 0) => {
+      const p = P(r, 0, f);
+      const m = CreateBox('rockfall', { width: w, height: h, depth: d }, b.scene);
+      m.material = b.mat(color);
+      m.isPickable = false;
+      m.rotation.y = yaw + tilt;
+      m.position.set(p.x, FLOOR + h / 2, p.z);
+      b.ctx.castShadow(m);
+      const c = b.boxCollider(p.x, FLOOR + h / 2, p.z, w / 2, h / 2, d / 2, yaw + tilt);
+      return { m, c };
+    };
+    const group = (parts: { m: Mesh; c: Collider }[], f: number, when: (l: number) => boolean) =>
+      hz.levelOnly(
+        P(0, FLOOR, f),
+        when,
+        parts.map((q) => q.m),
+        parts.map((q) => q.c),
+      );
+    // The pile: a wall of boulders across the floor (3 m: too high to jump).
+    const pile = (f: number) => [
+      block(-4.6, f, 4.6, 3, 2, '#7a4b3a', 0.08),
+      block(0, f + 0.2, 4.4, 3.2, 2.2, '#8d5b4c', -0.05),
+      block(4.4, f - 0.1, 4.2, 2.9, 2, '#7a4b3a', 0.1),
+      block(-1.8, f - 0.3, 1.6, 3.6, 1.4, '#a0674f', 0.4),
+    ];
+    group(pile(19.5), 19.5, (l) => l >= 1);
+    group([block(5.2, 17.2, 1.5, 1.2, 1.5, '#a0674f')], 17.2, (l) => l === 1); // low ledge (★★ only)
+    group([block(3.9, 17.7, 1.4, 1.95, 1.4, '#8d5b4c', 0.2)], 17.7, (l) => l >= 1); // high ledge
+    group(pile(28.5), 28.5, (l) => l === 2);
+    group([block(-5, 26.4, 1.4, 1.6, 1.4, '#a0674f', 0.3)], 26.4, (l) => l === 2);
+  }
   foe('charger', P(0, FLOOR, 13), 3);
   foe('charger', P(0, FLOOR, 26), 3);
 

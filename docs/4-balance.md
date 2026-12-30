@@ -6,12 +6,19 @@ What's in the game now:
 
 - **Town:** Minion (fast and frail), Hunter (throws bones from 6–9 m), Guard (slow tank, lunges). Ranks ★★ / ★★★ after every 5 wins of a kind (saved as `npc.wins`), with a silver or gold ring and a crown at ★★★. The ★★★ specials are built: Minion double hit, Hunter 3-bone fan, Guard ground slam.
 - **Flyers:** melee reaches 1.5 m higher, shots tilt toward the enemy you aim at, and flyers hang dazed for 0.6 s after a swoop.
-- **World levels:** press Enter at a world's arch to cycle ★ / ★★ / ★★★. The arch shows lit stars, braziers at ★★, and a gold crown with purple fire at ★★★; a gold cup appears once ★★★ is beaten. Enemies get a silver or gold ring and grow per kind (table below).
+- **World levels:** a world only goes up: taking its relic turns it ★★, beating the ★★ guardian turns it ★★★ for good (no way back, no picker). The arch shows lit stars, braziers at ★★, and a gold crown with purple fire at ★★★; a gold cup appears once ★★★ is beaten. Enemies get a silver or gold ring and grow per kind (table below).
   - New attacks: hopper long leap (★★) and double hop (★★★); shooter burst of 3 (★★) or 4 (★★★); charger turns once mid-charge (★★) and slams at the end (★★★); flyer faster dive (★★) and dropped rocks (★★★); guardian charge (★★), double slam and 2 damage (★★★).
-- **Badges:** the first ★★ / ★★★ guardian win pays `WORLD_REWARDS` (contracts). `economy.test.ts` fails if the shop ever costs more than the rewards pay.
+- **Badges:** every ★★ guardian win pays 3 badges and every ★★★ win pays 5 (`WORLD_BADGES`), so ★★★ can be farmed. Each badge's family is random, weighted by how many of that family the shop asks for (`gear/economy.ts`, tested).
 - **Hazards:** icicles scale (2 at ★★, 3 at ★★★); boulders roll at you from random sides in the canyon (★★ one, ★★★ two, mixed and bouncing); lava vents get random timing, the path cracks and erupts under you, and lava bombs fly in at ★★★; Sky Isles has random gusts (★★+), turning gusts at ★★★, smaller stones at every level, and crumbling stones at ★★★. Every aimed trap warns first and leaves you alone within 4 m of a flag.
 
-Not built yet (later passes): Frost thin ice and drifting floes, canyon rockfalls that block the main path, fewer checkpoints at ★★★, hopper split on death, shooter fire/ice patches, guardian summons, gusts draining wing stamina, and a fighter rank shown in a name tag.
+Also built (second pass):
+
+- **Gates:** each world has its own entrance arch designed in Blender (`gates.ts`): sandstone and crystals, marble and gold wings, ice and icicles, basalt and lava.
+- **★★★ enemies:** hoppers split into 2 small ones; shooters' shots leave a 3 s fire / ice patch where they were aimed; the guardian calls 2 small hoppers every 12 s and spins (3 m ring) up close. Hoppers and chargers come in groups: each calls one small hopper when it first sees you. The small hoppers come from a pool of 8 per world.
+- **Terrain:** a canyon rockfall with ledges at ★★ (the low ledge gone and a second rockfall at ★★★); thin ice on Frost Bay's lake (3 patches at ★★, 7 at ★★★) that drops you back to the flag; floes drift faster at ★★★; a stretch of Ember's path falls away at ★★★ (one stepping rock left); Sky stones that drift from ★★; gusts drain wing stamina at ★★★.
+- **Fewer flags at ★★★:** one checkpoint per world is gone at ★★★.
+- **Name tags:** a ranked town fighter shows its stars and rank as you come close.
+- **After a guardian:** a toast says which level just opened and what its guardian pays (★ gives the relic only).
 
 Goals:
 
@@ -59,7 +66,7 @@ Each fighter type counts how many you have beaten. After **5 wins** of a type, t
 
 ## 2. World levels
 
-You pick the level at the world entrance: a sign with three stones, 1 ★ / 2 ★ / 3 ★. Level 2 opens after you get the relic, and level 3 opens after you finish level 2. Each level has its own checkpoints and its own "finished" flag.
+Levels go up by themselves and never back: taking the relic turns the world ★★, beating the ★★ guardian turns it ★★★. The gate shows the level. Each level has its own checkpoints and its own "finished" flag.
 
 **Finishing a level** means beating its guardian. At levels 2 and 3, the guardian drops the level's badges, and the shrine shows a trophy (a look only) once level 3 is done.
 
@@ -119,7 +126,6 @@ Fixed paths and fixed timers are easy to learn and then trivial. From level 2, e
 Rules that keep it fair:
 
 - **Always a tell:** a shadow, crack, rumble or swirl 0.8–1 s before.
-- **Never two hazard kinds at once** in the same spot.
 - **Calm at checkpoints:** no hazards within 4 m of a checkpoint flag.
 
 ### Sky Isles: the hardest climb
@@ -152,15 +158,19 @@ At every level Sky Isles is a real jumping course; the other worlds only have op
 | AI        | 3             |
 | **Total** | **40**        |
 
-### World rewards: about 110% of the cost
+### World rewards (built)
 
-| World        | Family        | Level 2 | Level 3 | Total  | Needed |
-| ------------ | ------------- | ------- | ------- | ------ | ------ |
-| Stone Canyon | Backend       | 5       | 7       | 12     | 11     |
-| Sky Isles    | Cloud         | 4       | 6       | 10     | 9      |
-| Frost Bay    | Lang          | 6       | 7       | 13     | 12     |
-| Ember Crater | Frontend + AI | 3 + 2   | 3 + 2   | 6 + 4  | 5 + 3  |
-| **All**      |               |         |         | **45** | **40** |
+- ★: the relic. ★★: 3 badges per guardian win. ★★★: 5 badges per win, as often as you like.
+- Each badge's family is rolled in the shop's ratio (Lang 12 : Backend 11 : Cloud 9 : Frontend 5 : AI 3 today), so over many wins you get what the shop needs. The shop needs 40 badges in all: at least 8 ★★★ wins, and in practice a few more because of the luck of the roll.
+- Badges found around town (logos) come **on top**.
+- Reward badges are generic family badges, not new logos, so the Badges tab's "found" collection stays as it is.
+
+------------ | ------------- | ------- | ------- | ------ | ------ |
+| Stone Canyon | Backend | 5 | 7 | 12 | 11 |
+| Sky Isles | Cloud | 4 | 6 | 10 | 9 |
+| Frost Bay | Lang | 6 | 7 | 13 | 12 |
+| Ember Crater | Frontend + AI | 3 + 2 | 3 + 2 | 6 + 4 | 5 + 3 |
+| **All** | | | | **45** | **40** |
 
 - Badges found around town (logos) come **on top**, so you can buy things earlier.
 - A small test checks the table: for every family, the world rewards must be at least the shop cost. Change a price without updating the rewards and the test fails.
@@ -171,7 +181,7 @@ At every level Sky Isles is a real jumping course; the other worlds only have op
 ## 4. Build order
 
 1. **Town:** fighter styles plus ranks (rings, crown, saved win counts).
-2. **World levels:** level picker at the entrance, enemy ranks and new attacks, guardian moves.
+2. **World levels:** levels that go up by themselves, enemy ranks and new attacks, guardian moves.
 3. **Badge rewards** plus the economy test.
 4. **Terrain:** Sky Isles rebuild first (hardest climb), then the level 2–3 hazards per world.
 

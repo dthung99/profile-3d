@@ -7,7 +7,7 @@ import { RELIC_SHAPES, SHRINE } from './props.ts';
 import type { Site } from './types.ts';
 
 /** What each world's relic is called, does, and which gear item it gives (equipped at once). */
-const RELIC: Record<Site['id'], { name: string; line: string; item: string }> = {
+export const RELIC: Record<Site['id'], { name: string; line: string; item: string }> = {
   sky: { name: 'Wings', line: 'Hold jump in the air to fly. They are yours now.', item: 'wings' },
   frost: { name: 'Frost charm', line: 'Every hit you land freezes the enemy now.', item: 'frost-charm' },
   ember: {

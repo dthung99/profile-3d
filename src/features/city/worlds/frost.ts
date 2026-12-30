@@ -55,6 +55,21 @@ export function buildFrost(b: Builder, s: Site, hz: Hazards, rand: () => number)
     rock(b, p.x, p.y + 0.15, p.z, 0.35 + rand() * 0.3, '#e8f1f2', rand);
   }
   hz.icicles(b, P(0, 0.42, 24), 14, 2.2);
+  // ★★+: thin ice that breaks under you (more of it at ★★★).
+  hz.thinIce(
+    b,
+    (
+      [
+        [-4, 18, 1],
+        [5, 22, 1],
+        [-2, 28, 1],
+        [8, 31, 2],
+        [-9, 25, 2],
+        [2, 16, 2],
+        [-6, 31, 2],
+      ] as const
+    ).map(([r, f, from]) => ({ at: P(r, 0.42, f), from })),
+  );
   foe('hopper', P(-7, 0.42, 20), 5);
   foe('hopper', P(7, 0.42, 26), 5);
   foe('hopper', P(0, 0.42, 31), 4);
@@ -83,6 +98,7 @@ export function buildFrost(b: Builder, s: Site, hz: Hazards, rand: () => number)
       phase,
     );
     plat.ground.traction = 0.25; // a little slippery
+    plat.pace = () => [1, 1.2, 1.6][hz.level('frost')]!; // ★★★: the floes drift faster
     hz.add(plat);
   }
   // Little icebergs out at sea.
@@ -132,7 +148,7 @@ export function buildFrost(b: Builder, s: Site, hz: Hazards, rand: () => number)
     }
   }
   hz.icicles(b, { ...T4.c, y: T4.top }, 6, 2.6);
-  hz.checkpoint(b, { ...T3.c, y: T3.top }, s.color);
+  hz.checkpoint(b, { ...T3.c, y: T3.top }, s.color, true);
   foe('charger', { ...T1.c, y: T1.top }, 3);
   foe('shooter', { ...T2.c, y: T2.top }, 0);
   foe('flyer', { ...T3.c, y: T3.top + 4 }, 6);

@@ -114,6 +114,29 @@ export function slab(
 
 /** A straight ramp from `a` to `b` (top surface points), `width` wide. */
 export function ramp(bd: Builder, a: Vec3, to: Vec3, width: number, color: string, ground?: Ground): Collider {
+  return rampParts(bd, a, to, width, color, ground, false).collider;
+}
+
+/** A ramp that stays its own mesh (not merged), so it can come and go with the level. */
+export function rampLoose(
+  bd: Builder,
+  a: Vec3,
+  to: Vec3,
+  width: number,
+  color: string,
+): { mesh: Mesh; collider: Collider } {
+  return rampParts(bd, a, to, width, color, undefined, true);
+}
+
+function rampParts(
+  bd: Builder,
+  a: Vec3,
+  to: Vec3,
+  width: number,
+  color: string,
+  ground: Ground | undefined,
+  apart: boolean,
+): { mesh: Mesh; collider: Collider } {
   const dx = to.x - a.x;
   const dy = to.y - a.y;
   const dz = to.z - a.z;
@@ -129,14 +152,17 @@ export function ramp(bd: Builder, a: Vec3, to: Vec3, width: number, color: strin
   const m = CreateBox('ramp', { width, height: th, depth: len }, bd.scene);
   m.rotationQuaternion = q;
   m.position.copyFrom(c);
-  bd.finish(m, color);
+  if (apart) {
+    m.material = bd.mat(color);
+    m.isPickable = false;
+  } else bd.finish(m, color);
   const col = bd.world.createCollider(
     RAPIER.ColliderDesc.cuboid(width / 2, th / 2, len / 2)
       .setTranslation(c.x, c.y, c.z)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
   );
   if (ground) tag(bd, col, ground);
-  return col;
+  return { mesh: m, collider: col };
 }
 
 /** Stairs from `a` up to `to` (step tops), each step at most 0.32 m high. */
@@ -247,6 +273,9 @@ export class Platform implements Mover {
   private readonly period: number;
   private readonly phase: number;
   private readonly cur = { x: 0, y: 0, z: 0 };
+  /** Speed multiplier, read every step (★★★ floes drift faster). */
+  pace: () => number = () => 1;
+  private clock = 0;
 
   constructor(
     b: Builder,
@@ -287,8 +316,9 @@ export class Platform implements Mover {
     return { x: a.x + (c.x - a.x) * k, y: a.y + (c.y - a.y) * k, z: a.z + (c.z - a.z) * k };
   }
 
-  step(dt: number, time: number): void {
-    const p = this.where(time + dt);
+  step(dt: number): void {
+    this.clock += dt * this.pace();
+    const p = this.where(this.clock);
     const v = this.ground.velocity!;
     v.x = (p.x - this.cur.x) / dt;
     v.y = (p.y - this.cur.y) / dt;
