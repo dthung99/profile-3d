@@ -90,6 +90,13 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
       ctx.bus.on('player.checkpoint', (at) => {
         me.sim.checkpoint = { ...at };
       });
+      // A world's run is over: forget its flag; falls and deaths there start from its entrance.
+      ctx.bus.on('world.restart', ({ world }) => {
+        ctx.save.set(`checkpoint.${world}`, null);
+        const z = ctx.state.get('worldZones')?.find((w) => w.id === world);
+        if (z && inWorld === world)
+          me.sim.checkpoint = { x: z.entry.x, y: groundY(z.entry.x, z.entry.z), z: z.entry.z };
+      });
       ctx.bus.on('player.heal', ({ amount }) => me.sim.heal(amount));
       ctx.bus.on('player.plunge', () => (me.sim.plunge = true));
       ctx.bus.on('player.tire', ({ amount }) => (me.sim.stamina = Math.max(0, me.sim.stamina - amount)));

@@ -17,6 +17,9 @@ const AWAKE = 70;
  * Runs a world's moving parts and traps: steps them near the player, hurts the player when one
  * connects, and keeps track of checkpoints.
  */
+/** How close to a world's entrance re-arms its flags after a win (m). */
+const ENTRY_RADIUS = 10;
+
 export class Hazards {
   readonly ctx: GameContext;
   private readonly movers: Mover[] = [];
@@ -24,7 +27,9 @@ export class Hazards {
   private readonly flash = new Map<string, StandardMaterial>();
   /** The world being built: traps added now belong to it (they follow its level). */
   world = '';
-  private readonly flags: { world: string; at: Vec3; off: () => boolean }[] = [];
+  private readonly flags: { world: string; at: Vec3; off: () => boolean; reset: () => void }[] = [];
+  /** Worlds whose flags are off after a win, until you're back at the entrance. */
+  private readonly disarmed = new Set<string>();
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -33,8 +38,20 @@ export class Hazards {
       const p = this.player();
       for (const m of this.movers) if (!p || near(m.at, p, AWAKE)) m.step(dt, this.time);
     });
+    ctx.bus.on('world.restart', ({ world }) => {
+      this.disarmed.add(world);
+      for (const f of this.flags) if (f.world === world) f.reset();
+    });
     ctx.onFrame(() => {
       const p = this.player();
+      // Back at a disarmed world's entrance: its flags work again.
+      if (p && this.disarmed.size) {
+        for (const z of this.ctx.state.get('worldZones') ?? []) {
+          if (this.disarmed.has(z.id) && Math.hypot(p.x - z.entry.x, p.z - z.entry.z) < ENTRY_RADIUS) {
+            this.disarmed.delete(z.id);
+          }
+        }
+      }
       for (const m of this.movers) if (!p || near(m.at, p, AWAKE)) m.draw?.();
     });
   }
@@ -91,7 +108,6 @@ export class Hazards {
   checkpoint(b: Builder, at: Vec3, color: string, gone3 = false): void {
     const world = this.world;
     const off = () => gone3 && this.level(world) === 2;
-    this.flags.push({ world, at, off });
     const pole = gone3
       ? Object.assign(CreateBox('flag-pole', { width: 0.12, height: 2.6, depth: 0.12 }, b.scene), {
           material: b.mat('#eeeeee'),
@@ -111,7 +127,17 @@ export class Hazards {
     cloth.position.set(at.x, at.y + 2.25, at.z + 0.5);
     cloth.isPickable = false;
     const lit = this.glow(color);
+    const unlit = cloth.material;
     let done = false;
+    this.flags.push({
+      world,
+      at,
+      off,
+      reset: () => {
+        done = false;
+        cloth.material = unlit;
+      },
+    });
     this.add({
       at,
       step: () => {
@@ -121,6 +147,7 @@ export class Hazards {
           if (pole.isEnabled() !== on) for (const m of [pole, base, cloth]) m.setEnabled(on);
           if (!on) return;
         }
+        if (this.disarmed.has(world)) return;
         if (!p || Math.hypot(p.x - at.x, p.z - at.z) > 2.4 || Math.abs(p.y - at.y - 0.9) > 2) return;
         this.ctx.bus.emit('player.checkpoint', { x: at.x, y: at.y + 1.2, z: at.z });
         if (done) return;

@@ -146,6 +146,7 @@ export class WorldLevels {
     // The guardian beaten: badges at ★★ / ★★★ (every time), and a level may open.
     ctx.bus.on('creature.defeated', ({ world, kind }) => {
       if (world !== s.id || kind !== 'guardian') return;
+      ctx.bus.emit('world.restart', { world: s.id }); // no farming it from the summit flag
       if (WORLD_BADGES[level]) ctx.bus.emit('badge.reward', { count: WORLD_BADGES[level] });
       const beaten = level + 1;
       if (beaten <= best) return;

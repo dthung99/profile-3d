@@ -182,6 +182,11 @@ declare module '../engine/State.ts' {
     'gear.grant': { id: string };
     /** Push the player (explosions): added to its velocity. With `hold`, a zip (grappling hook): velocity set, kept that many seconds. */
     'player.impulse': { x: number; y: number; z: number; hold?: number };
+    /**
+     * A world's run is over (its guardian beaten): its flags go dark and stay off until you're back
+     * at its entrance, and falls, deaths and reloads start you from that entrance.
+     */
+    'world.restart': { world: string };
     /** Give the player back hearts (the town fountain, a heart pickup). */
     'player.heal': { amount: number };
     /** Spawn coins here (crate broken, enemy defeated). */
