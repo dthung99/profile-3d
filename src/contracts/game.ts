@@ -187,6 +187,8 @@ declare module '../engine/State.ts' {
      * at its entrance, and falls, deaths and reloads start you from that entrance.
      */
     'world.restart': { world: string };
+    /** You're back at a world's entrance after a win: flags work again and its guardian is back. */
+    'world.rearm': { world: string };
     /** Give the player back hearts (the town fountain, a heart pickup). */
     'player.heal': { amount: number };
     /** Spawn coins here (crate broken, enemy defeated). */

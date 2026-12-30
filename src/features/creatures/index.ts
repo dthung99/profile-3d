@@ -169,6 +169,11 @@ export const creaturesFeature: Feature = {
       },
     };
 
+    // A new run of a world (back at its entrance after a win): its guardian waits at the top again.
+    ctx.bus.on('world.rearm', ({ world }) => {
+      for (const c of all) if (c.spawn.kind === 'guardian' && c.spawn.world === world && c.mode === 'dead') c.revive();
+    });
+
     let engaged: Creature | null = null;
     ctx.sim.addSystem((dt) => {
       const me = actor()?.position();

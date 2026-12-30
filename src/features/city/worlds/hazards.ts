@@ -49,6 +49,7 @@ export class Hazards {
         for (const z of this.ctx.state.get('worldZones') ?? []) {
           if (this.disarmed.has(z.id) && Math.hypot(p.x - z.entry.x, p.z - z.entry.z) < ENTRY_RADIUS) {
             this.disarmed.delete(z.id);
+            this.ctx.bus.emit('world.rearm', { world: z.id });
           }
         }
       }
