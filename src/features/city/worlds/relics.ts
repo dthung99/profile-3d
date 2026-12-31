@@ -9,16 +9,18 @@ import { RELIC_SHAPES, SHRINE } from './props.ts';
 import type { Site } from './types.ts';
 
 /** What each world's relic is called, does, and which gear item it gives (equipped at once). */
-export const RELIC: Record<Site['id'], { name: string; line: string; item: string }> = {
-  sky: { name: 'Wings', line: 'Hold jump in the air to fly. They are yours now.', item: 'wings' },
-  frost: { name: 'Frost charm', line: 'Every hit you land freezes the enemy now.', item: 'frost-charm' },
+export const RELIC: Record<Site['id'], { name: string; icon: string; line: string; item: string }> = {
+  sky: { name: 'Wings', icon: '🪽', line: 'Hold jump in the air to fly. They are yours now.', item: 'wings' },
+  frost: { name: 'Frost charm', icon: '❄️', line: 'Every hit you land freezes the enemy now.', item: 'frost-charm' },
   ember: {
     name: 'Ember phoenix',
+    icon: '🐦‍🔥',
     line: 'A phoenix chick flies with you now and burns your enemies.',
     item: 'ember-sprite',
   },
   canyon: {
     name: 'Stone crown',
+    icon: '👑',
     line: 'A stone shield, +1 heart, and nothing knocks you around.',
     item: 'stone-crown',
   },
@@ -138,7 +140,7 @@ export class Relics {
         ctx.bus.emit('loot.drop', { x: at.x, y: at.y + 1.5, z: at.z, coins: 40 });
         const r = RELIC[s.id];
         ctx.bus.emit('gear.grant', { id: r.item });
-        const close = ctx.hud.banner(`${s.icon} ${r.name}`, `${r.line} ${s.name} is now ★★.`);
+        const close = ctx.hud.banner(`${r.icon} ${r.name}`, `${r.line} ${s.name} is now ★★.`);
         setTimeout(close, 4000);
       },
       draw: () => {

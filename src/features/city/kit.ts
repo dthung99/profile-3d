@@ -2,6 +2,7 @@ import type { Collider, World } from '@dimforge/rapier3d';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -399,4 +400,19 @@ export function freezeTree(root: TransformNode, on: boolean): void {
     if (on) n.freezeWorldMatrix();
     else n.unfreezeWorldMatrix();
   }
+}
+
+/**
+ * Clouds the camera flies into would fill the screen: hide any whose bounds the camera is
+ * inside, or within `margin` m of, until it moves away. A few distance checks per frame.
+ */
+export function hideNearCamera(ctx: GameContext, roots: TransformNode[], margin = 3): void {
+  const meshes = roots.flatMap((r) => r.getChildMeshes(false));
+  ctx.onFrame(() => {
+    const cam = ctx.camera.camera.globalPosition;
+    for (const m of meshes) {
+      const b = m.getBoundingInfo().boundingSphere;
+      m.isVisible = Vector3.Distance(cam, b.centerWorld) > b.radiusWorld + margin;
+    }
+  });
 }

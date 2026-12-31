@@ -8,7 +8,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { heartMesh, type GameContext } from '../../engine/index.ts';
 import { buildHouse } from './houses.ts';
-import { Builder, rng, signMesh, type Smashable } from './kit.ts';
+import { Builder, hideNearCamera, rng, signMesh, type Smashable } from './kit.ts';
 import { buildWorlds, SHORE, type WorldsOut } from './worlds/index.ts';
 import { buildTower, TOWER, type Tower } from './tower.ts';
 import { STREET, toWorld, type CityLayout, type HouseLot } from './layout.ts';
@@ -592,6 +592,7 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     });
     clouds.push(c.root);
   }
+  hideNearCamera(ctx, clouds); // god view flies through them
 
   const tower = buildTower(ctx, b);
   const before = new Set(ctx.scene.rootNodes);

@@ -770,6 +770,11 @@ export class PlayerSim implements Hittable {
       this.vy = g.bounce;
       this.sprung = true;
       this.grounded = false;
+      // A ground pound counts as landed here (else it dives into the spring forever): slam, then fly.
+      if (this.diving) {
+        this.diving = false;
+        this.stateTime = 0;
+      }
       if (g.hurt && this.canBeHit())
         this.pendingHit = { attackerId: 'ground', dirX: 0, dirZ: 0, force: 0, damage: g.hurt, knockdown: false };
     }

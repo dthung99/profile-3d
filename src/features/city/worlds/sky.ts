@@ -3,7 +3,8 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { CreatureSpawn } from '../../../contracts/game.ts';
 import type { Vec3 } from '../../../engine/index.ts';
-import type { Builder } from '../kit.ts';
+import { hideNearCamera, type Builder } from '../kit.ts';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Hazards } from './hazards.ts';
 import type { BuiltWorld, Site } from './types.ts';
 import { column, Falling, loose, Platform, slab, type Look } from './parts.ts';
@@ -59,9 +60,10 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
     }
   }
   // Clouds drift below and around (shared model, no shadows).
+  const clouds: TransformNode[] = [];
   for (let i = 0; i < 14; i++) {
     const p = P((rand() - 0.5) * 60, 0, rand() * 160);
-    b.model('kenney-platformer/cloud.glb', 'sky-cloud', {
+    const cloud = b.model('kenney-platformer/cloud.glb', 'sky-cloud', {
       x: p.x,
       y: -2 + rand() * 50,
       z: p.z,
@@ -69,7 +71,9 @@ export function buildSky(b: Builder, s: Site, hz: Hazards, rand: () => number): 
       yaw: rand() * 6,
       shadow: false,
     });
+    clouds.push(cloud.root);
   }
+  hideNearCamera(b.ctx, clouds); // the camera climbs right through them
 
   /** Rocks from one plate's edge to the next: `n` hops, zig-zagging, each a step up. */
   const hops = (a: Plate, c: Plate, n: number): Vec3[] => {
