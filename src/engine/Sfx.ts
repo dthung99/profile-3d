@@ -30,9 +30,9 @@ const NEAR = 4;
 const FAR = 32;
 /** Never more tones at once than this (a fight full of hits stays clean, phones stay smooth). */
 const MAX_VOICES = 40;
-/** Mix levels: music well under the sounds, ambience a little louder than its raw layers. */
+/** Mix levels: music well under the sounds, ambience a quiet bed under everything. */
 const MUSIC_LEVEL = 0.4;
-const AMBIENCE_LEVEL = 2.2;
+const AMBIENCE_LEVEL = 0.8;
 
 /**
  * Sound with WebAudio, no files. Everything goes through one mixer:

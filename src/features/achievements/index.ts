@@ -199,12 +199,20 @@ export const achievementsFeature: Feature = {
       order: 7,
       onClick: () => open(),
     });
+    // The badge counts only achievements unlocked since you last opened the panel.
+    const seen = new Set(ctx.save.get<string[]>('ach.seen', [...got]));
     const refresh = () => {
-      btn.dataset.count = `${got.size}`;
+      const fresh = [...got].filter((id) => !seen.has(id)).length;
+      if (fresh) btn.dataset.count = `${fresh}`;
+      else delete btn.dataset.count;
     };
     refresh();
-    const open = () =>
+    const open = () => {
       ctx.hud.openPanel('achievements', render(ctx, got, count, list, rooms().length), { accent: '#ffd166' });
+      for (const id of got) seen.add(id);
+      ctx.save.set('ach.seen', [...seen]);
+      refresh();
+    };
   },
 };
 
