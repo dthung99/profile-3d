@@ -165,14 +165,15 @@ export const gearFeature: Feature = {
       ctx.sfx.play(...SOUNDS.badge);
       ctx.hud.toast(`${chip(f)} <b>${name}</b> badge! <small>${FAMILIES[f].name}</small>`, 2600);
     });
-    ctx.bus.on('badge.reward', ({ count }) => {
+    // One short card: the title, then a row of badge icons with counts (no family names).
+    ctx.bus.on('badge.reward', ({ count, title }) => {
       const got = rollFamilies(count);
       wallet.addRewards(got);
       ctx.sfx.play(...SOUNDS.badge);
-      const by = FAMILY_ORDER.filter((f) => got.includes(f)).map(
-        (f) => `${chip(f)} <b>+${got.filter((x) => x === f).length} ${FAMILIES[f].name}</b>`,
-      );
-      ctx.hud.toast(`🏅 Badges! ${by.join(' ')}`, 4000);
+      const row = FAMILY_ORDER.filter((f) => got.includes(f))
+        .map((f) => `<span class="reward-chip">${chip(f)}+${got.filter((x) => x === f).length}</span>`)
+        .join('');
+      ctx.hud.toast(`<b>${title ?? '🏅 Badges!'}</b><span class="reward-row">${row}</span>`, 3500);
     });
     ctx.bus.on('player.attack', ({ x, y, z, yaw, heavy }) => {
       const id = ctx.state.get('loadout')?.weapon?.id;

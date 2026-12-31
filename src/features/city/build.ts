@@ -376,7 +376,15 @@ export interface BuiltCity {
   worlds: WorldsOut;
   /** The healing fountain on the plaza: its floating heart spins (city/index). */
   fountain: { x: number; z: number; heart: Mesh };
+  /** Small things that switch off a short way from the camera (world traps, rooms): see DETAIL_REACH. */
+  details: Areas;
 }
+
+/**
+ * Meters from the camera where small details switch off whole: world traps, flags and markers, and
+ * the house interiors (built far away). Fog hides most of it by then; not checked at all past it.
+ */
+export const DETAIL_REACH = 100;
 
 export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name: string; title: string }): BuiltCity {
   const b = new Builder(ctx);
@@ -573,13 +581,27 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     clouds.push(c.root);
   }
 
+  const before = new Set(ctx.scene.rootNodes);
   const worlds = buildWorlds(ctx, b, bounds);
   const areas = new Areas(ctx);
   const merged = b.mergeStatic(0, undefined, areas);
   b.freezeModels(0, (n) => n === sky); // clouds drift
   b.intoAreas(areas, merged, (n) => n === sky);
+  // What the worlds made that's still loose (traps, flags, level markers, relics): a short reach.
+  const details = new Areas(ctx, DETAIL_REACH, 'detail');
+  for (const n of ctx.scene.rootNodes) {
+    if (before.has(n) || n.parent || !(n instanceof TransformNode) || /^area-/.test(n.name)) continue;
+    if (sharesMeshes(n)) continue;
+    details.add(n);
+  }
   if (ctx.lite) dropSmallFar(ctx.scene);
-  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds, fountain };
+  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds, fountain, details };
+}
+
+/** A model template: its instances live elsewhere, so it must never switch off with an area. */
+export function sharesMeshes(n: TransformNode): boolean {
+  for (const m of [n, ...n.getChildMeshes(false)]) if (m instanceof Mesh && m.instances.length) return true;
+  return false;
 }
 
 /**

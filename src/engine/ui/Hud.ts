@@ -113,13 +113,38 @@ export class Hud {
   }
 
   /** Small message that fades away (bottom center, above the prompt). */
+  /**
+   * A short message. They queue: at most 2 on screen (1 on a phone), the rest wait their turn,
+   * the same text never shows twice at once, and an overlong queue drops its oldest.
+   */
   toast(html: string, ms = 2200): void {
-    const el = document.createElement('div');
-    el.className = 'hud-toast';
-    el.innerHTML = html;
-    this.toasts.appendChild(el);
-    setTimeout(() => el.classList.add('out'), ms);
-    setTimeout(() => el.remove(), ms + 400);
+    if (this.shownToasts.includes(html) || this.queuedToasts.some((q) => q.html === html)) return;
+    this.queuedToasts.push({ html, ms });
+    if (this.queuedToasts.length > 4) this.queuedToasts.shift();
+    this.nextToast();
+  }
+
+  private readonly shownToasts: string[] = [];
+  private readonly queuedToasts: { html: string; ms: number }[] = [];
+
+  private nextToast(): void {
+    const max = window.matchMedia('(max-width: 700px), (max-height: 500px)').matches ? 1 : 2;
+    while (this.shownToasts.length < max && this.queuedToasts.length) {
+      const { html, ms } = this.queuedToasts.shift()!;
+      const el = document.createElement('div');
+      el.className = 'hud-toast';
+      el.innerHTML = html;
+      this.toasts.appendChild(el);
+      this.shownToasts.push(html);
+      // A queue behind it: shorter turns, so nothing waits long.
+      const stay = this.queuedToasts.length ? Math.min(ms, 1800) : ms;
+      setTimeout(() => el.classList.add('out'), stay);
+      setTimeout(() => {
+        el.remove();
+        this.shownToasts.splice(this.shownToasts.indexOf(html), 1);
+        this.nextToast();
+      }, stay + 400);
+    }
   }
 
   /** A small closable card (top center). Returns a function that closes it. */

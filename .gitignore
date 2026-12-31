@@ -28,3 +28,6 @@ dist-ssr
 
 # Private source material (CVs): never commit
 data/
+
+# Local MCP servers (Blender bridge): personal dev tools, not part of the site
+.mcp.json

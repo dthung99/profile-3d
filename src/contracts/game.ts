@@ -153,6 +153,8 @@ declare module '../engine/State.ts' {
     creatureSpawns: CreatureSpawn[];
     /** Set by city: where each world lies (god view only lets you land at its checkpoints). */
     worldZones: WorldZone[];
+    /** The owner's contact links (label, url), published by the city for the guestbook. */
+    contactLinks: { label: string; url: string }[];
     /** Set by city: each world's chosen level, 0..2 (= ★..★★★). Enemies and hazards follow it. */
     worldLevels: Record<string, number>;
     /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
@@ -196,7 +198,7 @@ declare module '../engine/State.ts' {
     /** A tech logo was destroyed: its badge goes to the wallet. */
     'badge.found': { id: string; name: string };
     /** Badges won (a world level's guardian): `count` badges, families rolled by the shop's needs. */
-    'badge.reward': { count: number };
+    'badge.reward': { count: number; title?: string };
     /** Draw a swing: a fading crescent of this radius and arc (radians) facing yaw. */
     'fx.slash': { x: number; y: number; z: number; yaw: number; radius: number; arc: number; color?: string };
     /** Pop-up text over a spot (CRIT!, damage numbers), rising and fading. */

@@ -145,7 +145,7 @@ export class Hazards {
         const p = this.player();
         if (gone3) {
           const on = !off();
-          if (pole.isEnabled() !== on) for (const m of [pole, base, cloth]) m.setEnabled(on);
+          if (pole.isEnabled(false) !== on) for (const m of [pole, base, cloth]) m.setEnabled(on);
           if (!on) return;
         }
         if (this.disarmed.has(world)) return;

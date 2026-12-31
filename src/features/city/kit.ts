@@ -8,7 +8,14 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { areaOf, type Areas } from './areas.ts';
-import { RAPIER, type GameContext, type Models, type SpawnOptions, type Spawned } from '../../engine/index.ts';
+import {
+  paintPlain,
+  RAPIER,
+  type GameContext,
+  type Models,
+  type SpawnOptions,
+  type Spawned,
+} from '../../engine/index.ts';
 
 /**
  * A thing in the world you can smash (tree, lamp, car, couch…). Its meshes still get merged
@@ -205,8 +212,11 @@ export class Builder {
         this.owner.get(m)?.nodes.push(m); // not merged: hide it whole
         continue;
       }
+      // Plain colors share one vertex-colored material: a house or a street block of every color
+      // bakes into one mesh (one draw call) instead of one per color. Casters and the rest apart.
+      paintPlain(m, 'city-plain');
       // With areas: one mesh per material per area, so far areas can switch off.
-      let id = `${m.material.uniqueId}`;
+      let id = `${m.material.uniqueId}${this.casters.has(m) ? '' : '-flat'}`;
       if (areas) {
         const c = m.getBoundingInfo().boundingBox.centerWorld;
         id += `@${areaOf(c.x, c.z)}`;

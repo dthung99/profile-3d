@@ -1,6 +1,8 @@
 import type { Feature, GameContext } from '../../engine/index.ts';
 import { sendMail } from './emailjs.ts';
 
+const LINK_ICONS: Record<string, string> = { GitHub: '🐙', LinkedIn: '💼', 'Google Scholar': '🎓', Email: '✉️' };
+
 /** Ask for a rating once, after this many different houses (or this long, whichever first). */
 const ASK_AFTER_HOUSES = 3;
 const ASK_AFTER_MS = 6 * 60_000;
@@ -23,7 +25,7 @@ export const feedbackFeature: Feature = {
       .button({
         id: 'feedback',
         icon: '💌',
-        title: 'Rate the town / message me',
+        title: 'Contact / rate the town',
         order: 90,
         onClick: () => open(),
       })
@@ -96,7 +98,13 @@ function guestbook(ctx: GameContext, first: Tab): HTMLElement {
       <input class="fb-trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
       <button class="game-btn" type="submit">Send message</button>
       <p class="fb-status" aria-live="polite"></p>
-    </form>`;
+    </form>
+    <p class="fb-links"><span>or find me on</span>${(ctx.state.get('contactLinks') ?? [])
+      .map(
+        (l) =>
+          `<a href="${l.url}" target="_blank" rel="noopener noreferrer">${LINK_ICONS[l.label] ?? '🔗'} ${l.label.replace('Google ', '')}</a>`,
+      )
+      .join('')}</p>`;
 
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')];
   const forms = [...root.querySelectorAll<HTMLFormElement>('[data-form]')];

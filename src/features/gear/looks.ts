@@ -7,7 +7,7 @@ import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
-import { shapeMesh, type Models, type ShapeMesh } from '../../engine/index.ts';
+import { mergeParts, shapeMesh, type Models, type ShapeMesh } from '../../engine/index.ts';
 import { PHOENIX, WING_HINGE, type PhoenixColor } from './phoenix.ts';
 
 /** The phoenix's colors (the Blender slots). */
@@ -377,7 +377,10 @@ export class Looks {
   }
 
   get(id: string): Look | null {
-    return this.looks[id] ?? null;
+    const l = this.looks[id];
+    if (!l) return null;
+    // Built from many primitives: merged per color, a few draw calls each (raw: a KayKit model).
+    return l.raw ? l : { ...l, build: () => mergeParts(l.build()) };
   }
 
   /** The boomerang (also the flying projectile). */
@@ -442,7 +445,7 @@ export class Looks {
         k.ball(n, 0.04, '#ffffff', { x: s * 0.05, y: 0.15, z: 0.21 });
       }
     }
-    return n;
+    return mergeParts(n);
   }
 
   /** A glowing ball (magic bolts, drone zaps). */

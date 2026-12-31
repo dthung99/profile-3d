@@ -605,6 +605,31 @@ kbd {
   opacity: 0;
   transform: translateY(-10px);
 }
+.reward-row {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: 10px;
+  vertical-align: middle;
+}
+.reward-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+/* Phones: toasts up top, smaller, so they never cover the fight. */
+@media (max-width: 700px), (max-height: 500px) {
+  .hud-toasts {
+    top: 64px;
+    bottom: auto;
+    max-width: 92vw;
+  }
+  .hud-toast {
+    padding: 5px 11px;
+    font-size: 12px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+}
 .hud-popup-timer {
   position: absolute;
   left: 14px;
@@ -1959,4 +1984,45 @@ body.god-mode .help-play {
 }
 body.god-mode .help-god {
   display: inline;
+}
+
+/* Contact links under the guestbook form: quiet, centered, wraps on phones. */
+.fb-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 2px dashed #dee2e6;
+  font-size: 13px;
+}
+.fb-links span {
+  flex-basis: 100%;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 600;
+}
+.fb-links a {
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.fb-links a:hover {
+  text-decoration: underline;
+}
+
+/* Phones: tab labels and contact links stay on one line each. */
+@media (max-width: 480px) {
+  .fb-tabs button {
+    padding: 8px 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .fb-links {
+    gap: 4px 10px;
+    font-size: 12px;
+  }
 }

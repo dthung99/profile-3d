@@ -9,7 +9,6 @@ import type { Hazards } from './hazards.ts';
 import type { Site } from './types.ts';
 import { RELIC } from './relics.ts';
 
-const STARS = ['★', '★★', '★★★'];
 const LIT = '#ffd60a';
 const UNLIT = '#495057';
 /** Brazier flames: orange at ★★, purple at ★★★. */
@@ -26,6 +25,7 @@ export class WorldLevels {
   private readonly ctx: GameContext;
   private readonly hazards: Hazards;
   private readonly levels: Record<string, number> = {};
+  private readonly claims = new Map<string, () => void>();
 
   constructor(ctx: GameContext, hazards: Hazards) {
     this.ctx = ctx;
@@ -126,6 +126,7 @@ export class WorldLevels {
       },
     });
 
+    // No toast here: the relic banner or the reward card says it (one message, not five).
     const set = (l: number) => {
       if (l <= level) return;
       level = l;
@@ -134,29 +135,34 @@ export class WorldLevels {
       ctx.state.set('worldLevels', { ...this.levels });
       show();
       ctx.bus.emit('fx.impact', { x: arch.x, y: arch.y + 4.4, z: arch.z, power: 1 + l * 0.5 });
-      ctx.hud.toast(
-        `${s.icon} ${s.name} is now ${STARS[l]}: stronger enemies, new traps. Its guardian pays ${WORLD_BADGES[l]} random badges every win.`,
-        6000,
-      );
     };
+    // The reward chest on the shrine was opened (★★ / ★★★): badges, and ★★ moves on to ★★★.
+    this.claims.set(s.id, () => {
+      const from = level;
+      if (!WORLD_BADGES[from]) return;
+      const title = from === 1 ? `${s.icon} ${s.name} ★★ beaten! Now ★★★` : `${s.icon} ${s.name} ★★★ beaten!`;
+      ctx.bus.emit('badge.reward', { count: WORLD_BADGES[from], title });
+      if (from === 1) set(2);
+    });
     ctx.bus.on('gear.grant', ({ id }) => {
       if (id === RELIC[s.id as keyof typeof RELIC]?.item) set(1);
     });
 
-    // The guardian beaten: badges at ★★ / ★★★ (every time), and a level may open.
+    // The guardian beaten: remember it. The reward itself waits on the shrine (relics.ts).
     ctx.bus.on('creature.defeated', ({ world, kind }) => {
       if (world !== s.id || kind !== 'guardian') return;
       ctx.bus.emit('world.restart', { world: s.id }); // no farming it from the summit flag
-      if (WORLD_BADGES[level]) ctx.bus.emit('badge.reward', { count: WORLD_BADGES[level] });
       const beaten = level + 1;
       if (beaten <= best) return;
       best = beaten;
       ctx.save.set(bestKey, best);
-      if (level > 0) ctx.hud.toast(`🏅 ${s.name} level ${STARS[level]} beaten!`, 3000);
-      if (level === 0) ctx.hud.toast(`${s.icon} Take the relic from the shrine: ${s.name} then turns ★★.`, 4000);
       show();
-      if (level === 1) set(2); // badges paid: on to ★★★
     });
+  }
+
+  /** Open a world's reward chest: pay its badges (and move ★★ on to ★★★). */
+  claim(world: string): void {
+    this.claims.get(world)?.();
   }
 
   /** Publish the levels once every world is added. */

@@ -33,6 +33,9 @@ import { BlobShadows } from './BlobShadows.ts';
 
 /** Shadow box (meters) around the camera target. */
 const SHADOW_RANGE = 40;
+/** Casters smaller than this (bounding radius, m) only cast within SMALL_SHADOW_REACH of the view's middle. */
+const SMALL_CASTER = 0.9;
+const SMALL_SHADOW_REACH = 12;
 
 /** Sky color and light levels (e.g. bright outdoors, warm and dim indoors). */
 export interface Lighting {
@@ -140,6 +143,9 @@ class NearCasters {
     this.lastZ = target.z;
     // Corner of the shadow box, plus slack for the slanted sun and the 3 m before the next refresh.
     const reach = (SHADOW_RANGE / 2) * Math.SQRT2 + 8;
+    // Small things (vases, crates, tufts, posts) only near the middle: barely seen further out,
+    // and they're most of the shadow pass's draws. Characters and big scenery keep the full box.
+    const nearReach = SMALL_SHADOW_REACH + 3;
     const list = this.shadows.getShadowMap()?.renderList;
     if (!list) return;
     list.length = 0;
@@ -148,7 +154,8 @@ class NearCasters {
       if (m.isDisposed()) continue;
       this.all[keep++] = m;
       const b = m.getBoundingInfo().boundingSphere;
-      if (Math.hypot(b.centerWorld.x - target.x, b.centerWorld.z - target.z) - b.radiusWorld < reach) list.push(m);
+      const r = b.radiusWorld < SMALL_CASTER && !m.skeleton ? nearReach : reach;
+      if (Math.hypot(b.centerWorld.x - target.x, b.centerWorld.z - target.z) - b.radiusWorld < r) list.push(m);
     }
     this.all.length = keep;
   }

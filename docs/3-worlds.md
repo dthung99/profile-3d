@@ -57,8 +57,7 @@ Each gives a power that's fun everywhere, in town too:
 | Fire  | **Flame dash**: the dash leaves fire and hits harder     |
 | Earth | **Quake**: a ground pound that breaks big rocks          |
 
-Worlds are free to explore in any order, but each hides a bonus spot only another world's
-relic reaches (a high ledge to glide to, a lake to frost-step across…).
+Worlds are free to explore in any order.
 
 **Final reward:** all four relics light up a sealed tower in the town center; inside, a
 rooftop view and a big treasure. (Details later.)

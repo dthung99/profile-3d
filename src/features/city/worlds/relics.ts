@@ -1,5 +1,7 @@
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { buildPart, type GameContext, type Vec3 } from '../../../engine/index.ts';
 import type { Builder } from '../kit.ts';
 import type { Hazards } from './hazards.ts';
@@ -30,11 +32,14 @@ export class Relics {
   private readonly ctx: GameContext;
   private readonly b: Builder;
   private readonly hazards: Hazards;
+  /** Opens a world's reward chest (levels.ts pays the badges). */
+  private readonly claim: (world: string) => void;
 
-  constructor(ctx: GameContext, b: Builder, hazards: Hazards) {
+  constructor(ctx: GameContext, b: Builder, hazards: Hazards, claim: (world: string) => void) {
     this.ctx = ctx;
     this.b = b;
     this.hazards = hazards;
+    this.claim = claim;
   }
 
   add(s: Site, at: Vec3): void {
@@ -82,10 +87,42 @@ export class Relics {
     });
     gem.setEnabled(!taken);
     ring.setEnabled(!taken);
+    // ★★ / ★★★: the guardian's reward is a chest on the shrine (kept in the save until opened).
+    const chestKey = `chest.${s.id}`;
+    const chest = chestMesh(b, s.color);
+    chest.position.set(at.x, at.y + 0.8, at.z);
+    let owed = ctx.save.get(chestKey, false);
+    chest.setEnabled(owed);
     ctx.bus.on('creature.defeated', ({ world, kind }) => {
-      if (world !== s.id || kind !== 'guardian' || taken) return;
-      free = true;
-      ctx.hud.toast(`${s.icon} The shrine of <b>${s.name}</b> is open!`, 3000);
+      if (world !== s.id || kind !== 'guardian') return;
+      if (!taken) {
+        free = true;
+        ctx.hud.toast(`🏆 Guardian beaten! The ${RELIC[s.id].name} waits on the shrine.`, 3500);
+      } else if (hazards.level(s.id) > 0) {
+        owed = true;
+        ctx.save.set(chestKey, true);
+        chest.setEnabled(true);
+        ctx.hud.toast('🏆 Guardian beaten! Your reward waits on the shrine.', 3500);
+      }
+    });
+    hazards.add({
+      at,
+      step: () => {
+        if (!owed) return;
+        const p = hazards.player();
+        if (!p || Math.hypot(p.x - at.x, p.z - at.z) > 1.8 || Math.abs(p.y - at.y - 1.2) > 1.8) return;
+        owed = false;
+        ctx.save.set(chestKey, null);
+        chest.setEnabled(false);
+        ctx.bus.emit('fx.impact', { x: at.x, y: at.y + 1.4, z: at.z, power: 1.8 });
+        this.claim(s.id);
+      },
+      draw: () => {
+        if (!owed) return;
+        const t = performance.now() / 1000;
+        chest.rotation.y = Math.sin(t * 0.8) * 0.4;
+        chest.position.y = at.y + 0.8 + Math.abs(Math.sin(t * 3)) * 0.12;
+      },
     });
     hazards.add({
       at,
@@ -101,7 +138,7 @@ export class Relics {
         ctx.bus.emit('loot.drop', { x: at.x, y: at.y + 1.5, z: at.z, coins: 40 });
         const r = RELIC[s.id];
         ctx.bus.emit('gear.grant', { id: r.item });
-        const close = ctx.hud.banner(`${s.icon} ${r.name}`, r.line);
+        const close = ctx.hud.banner(`${s.icon} ${r.name}`, `${r.line} ${s.name} is now ★★.`);
         setTimeout(close, 4000);
       },
       draw: () => {
@@ -115,4 +152,34 @@ export class Relics {
       },
     });
   }
+}
+
+/** A small treasure chest (wood, gold bands, a glowing seam), its own mesh so it can show and hide. */
+function chestMesh(b: Builder, glow: string): TransformNode {
+  const root = new TransformNode('reward-chest', b.scene);
+  const part = (m: Mesh, color: string, lit = false) => {
+    m.parent = root;
+    m.material = b.mat(color, lit);
+    m.isPickable = false;
+    return m;
+  };
+  part(CreateBox('chest-body', { width: 1.1, height: 0.55, depth: 0.75 }, b.scene), '#8d5524').position.y = 0.28;
+  const lid = part(
+    CreateCylinder('chest-lid', { height: 1.1, diameter: 0.75, tessellation: 8, arc: 0.5 }, b.scene),
+    '#a0522d',
+  );
+  lid.rotation.z = Math.PI / 2;
+  lid.position.y = 0.55;
+  for (const x of [-0.38, 0.38]) {
+    const band = part(CreateBox('chest-band', { width: 0.1, height: 0.6, depth: 0.79 }, b.scene), '#ffc300');
+    band.position.set(x, 0.3, 0);
+  }
+  part(CreateBox('chest-seam', { width: 1.12, height: 0.06, depth: 0.77 }, b.scene), glow, true).position.y = 0.56;
+  part(CreateBox('chest-lock', { width: 0.18, height: 0.22, depth: 0.06 }, b.scene), '#ffc300').position.set(
+    0,
+    0.45,
+    -0.4,
+  );
+  b.ctx.castShadow(root.getChildMeshes()[0]!);
+  return root;
 }

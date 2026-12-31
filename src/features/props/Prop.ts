@@ -96,6 +96,8 @@ export class Prop implements Hittable {
   private wobble = 0;
   private wobbleDirX = 0;
   private wobbleDirZ = 0;
+  /** At rest and untouched: its position isn't recomputed every frame (see settle). */
+  private still = false;
 
   constructor(id: string, def: PropDef, pos: Vec3, yaw: number, world: World, scene: Scene, shapes: PropShapes) {
     this.id = id;
@@ -184,6 +186,9 @@ export class Prop implements Hittable {
   // ---- Look (every frame) ----
   render(): void {
     if (this.state === 'broken' || this.state === 'gone') return;
+    const resting = this.state === 'intact' && this.flash <= 0 && this.wobble <= 0;
+    if (resting && this.still) return;
+    if (!resting && this.still) this.settle(false);
     this.useOwn(this.state === 'restoring' || this.flash > 0);
     const r = this.root;
     if (this.state === 'restoring') {
@@ -208,6 +213,16 @@ export class Prop implements Hittable {
     r.rotation.x = a * this.wobbleDirZ;
     r.rotation.z = -a * this.wobbleDirX;
     this.overlay(FLASH, this.flash > 0 ? 0.7 : 0);
+    if (resting) this.settle(true);
+  }
+
+  /** Freeze (or thaw) its world matrices: hundreds of idle props otherwise cost a frame each time. */
+  private settle(on: boolean): void {
+    this.still = on;
+    for (const n of [this.root, ...this.root.getChildMeshes(false)]) {
+      if (on) n.freezeWorldMatrix();
+      else n.unfreezeWorldMatrix();
+    }
   }
 
   private overlay(color: Color3, alpha: number): void {

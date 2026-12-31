@@ -244,7 +244,7 @@ export class Creature implements Hittable {
   setActive(on: boolean): void {
     if (on === this.active) return;
     this.active = on;
-    this.root.setEnabled(on);
+    this.root.setEnabled(on && !this.gone());
     this.collider.setEnabled(on && this.mode !== 'dead');
   }
 
@@ -674,6 +674,8 @@ export class Creature implements Hittable {
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.y = this.yaw;
     if (this.mode === 'dead') {
+      // Shrunk away: off until it comes back (it still counts down its return meanwhile).
+      if (this.gone() === this.root.isEnabled(false)) this.root.setEnabled(!this.gone());
       const k = Math.max(0, 1 - this.deadFor / 0.45);
       this.root.scaling.set(sc * (1 + (1 - k) * 0.5) * k, sc * k * k, sc * (1 + (1 - k) * 0.5) * k);
       this.root.rotation.y = this.yaw + this.deadFor * 12;
@@ -749,6 +751,11 @@ export class Creature implements Hittable {
     this.timer = 0.5;
   }
 
+  /** Dead and shrunk to nothing: nothing to draw. */
+  private gone(): boolean {
+    return this.mode === 'dead' && this.deadFor > 0.5;
+  }
+
   /** Back to life at home (full health). */
   revive(): void {
     const s = this.spawn;
@@ -765,6 +772,7 @@ export class Creature implements Hittable {
     this.called = false;
     this.rockCool = this.spawn.kind === 'guardian' ? 6 : 2;
     this.frozen(false, true);
+    this.root.setEnabled(this.active);
     this.collider.setEnabled(this.active);
     this.body.setTranslation({ x: s.x, y: s.y + this.halfHeight, z: s.z }, true);
   }

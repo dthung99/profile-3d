@@ -18,6 +18,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Skeleton } from '@babylonjs/core/Bones/skeleton';
 
@@ -152,6 +153,7 @@ export class Models {
     holder.parent = opts.parent ?? null;
     holder.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
     holder.rotation.y = opts.yaw ?? 0;
+    if (opts.clone) mergeSkins(holder);
     const meshes = holder.getChildMeshes(false);
     for (const m of meshes) {
       m.isPickable = false;
@@ -216,5 +218,46 @@ function shareSkeletons(container: AssetContainer): void {
     if (container.meshes.some((m) => m.skeleton === k)) continue;
     container.skeletons.splice(container.skeletons.indexOf(k), 1);
     k.dispose();
+  }
+}
+
+/**
+ * A character's skinned parts (head, body, arms, legs) share one skeleton, material and parent:
+ * bake them into one mesh, one draw call instead of six (twice that with shadows). Only parts
+ * with no offset of their own, so the vertices stay where they were.
+ */
+function mergeSkins(root: TransformNode): void {
+  const groups = new Map<string, Mesh[]>();
+  for (const m of root.getChildMeshes(false)) {
+    if (!(m instanceof Mesh) || !m.skeleton || !m.material || m.getChildren().length || !m.getTotalVertices()) continue;
+    const q = m.rotationQuaternion;
+    const still =
+      m.position.lengthSquared() < 1e-10 &&
+      m.rotation.lengthSquared() < 1e-10 &&
+      (!q || Math.abs(q.w) > 1 - 1e-6) &&
+      Math.abs(m.scaling.x - 1) + Math.abs(m.scaling.y - 1) + Math.abs(m.scaling.z - 1) < 1e-6;
+    if (!still) continue;
+    const key = `${m.parent?.uniqueId}:${m.skeleton.uniqueId}:${m.material.uniqueId}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = []));
+    g.push(m);
+  }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const first = g[0]!;
+    let data: VertexData;
+    try {
+      const all = g.map((m) => VertexData.ExtractFromMesh(m, true, true));
+      data = all[0]!.merge(all.slice(1), true);
+    } catch {
+      continue; // parts with different vertex layouts: leave them as they are
+    }
+    const merged = new Mesh(`${first.name}-skin`, first.getScene());
+    data.applyToMesh(merged);
+    merged.parent = first.parent;
+    merged.skeleton = first.skeleton;
+    merged.numBoneInfluencers = first.numBoneInfluencers;
+    merged.material = first.material;
+    for (const m of g) m.dispose(false, false);
   }
 }

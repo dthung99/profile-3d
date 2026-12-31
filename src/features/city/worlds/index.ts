@@ -58,8 +58,8 @@ export function sites(t: Town): Site[] {
 export function buildWorlds(ctx: GameContext, b: Builder, town: Town): WorldsOut {
   buildSea(ctx);
   const hazards = new Hazards(ctx);
-  const relics = new Relics(ctx, b, hazards);
   const levels = new WorldLevels(ctx, hazards);
+  const relics = new Relics(ctx, b, hazards, (world) => levels.claim(world));
   const out: WorldsOut = { places: [], creatures: [], zones: [] };
   for (const s of sites(town)) {
     bridge(b, s);

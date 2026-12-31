@@ -27,15 +27,23 @@ export class Areas {
   private readonly areas = new Map<string, Area>();
 
   private readonly ctx: GameContext;
+  private readonly reach: number | undefined;
+  private readonly tag: string;
 
-  constructor(ctx: GameContext) {
+  /**
+   * `reach`: switch an area off past this many meters from the camera (default: the camera's far
+   * plane). A short reach suits small details (props, traps, rooms) that fog would hide anyway.
+   */
+  constructor(ctx: GameContext, reach?: number, tag = 'area') {
     this.ctx = ctx;
+    this.reach = reach;
+    this.tag = tag;
     const cam = new Vector3();
     ctx.onFrame(() => {
       const camera = ctx.scene.activeCamera;
       if (!camera) return;
       cam.copyFrom(camera.globalPosition);
-      const reach = camera.maxZ;
+      const reach = this.reach ?? camera.maxZ;
       for (const a of this.areas.values()) {
         const dx = Math.max(a.min.x - cam.x, 0, cam.x - a.max.x);
         const dy = Math.max(a.min.y - cam.y, 0, cam.y - a.max.y);
@@ -52,7 +60,9 @@ export class Areas {
     const max = new Vector3(-Infinity, -Infinity, -Infinity);
     const meshes = n.getChildMeshes(false);
     if ('getBoundingInfo' in n) meshes.push(n as AbstractMesh);
+    n.computeWorldMatrix(true);
     for (const m of meshes) {
+      m.computeWorldMatrix(true); // not placed yet before the first frame: bounds would sit at the origin
       const b = m.getBoundingInfo().boundingBox;
       min.minimizeInPlace(b.minimumWorld);
       max.maximizeInPlace(b.maximumWorld);
@@ -61,7 +71,7 @@ export class Areas {
     const key = areaOf((min.x + max.x) / 2, (min.z + max.z) / 2);
     let a = this.areas.get(key);
     if (!a) {
-      const node = new TransformNode(`area-${key}`, this.ctx.scene);
+      const node = new TransformNode(`${this.tag}-${key}`, this.ctx.scene);
       node.freezeWorldMatrix(); // stays at the origin: children keep their world place
       a = { node, min: min.clone(), max: max.clone() };
       this.areas.set(key, a);

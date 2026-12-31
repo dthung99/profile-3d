@@ -1,6 +1,7 @@
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Feature, Lighting } from '../../engine/index.ts';
 import { PROFILE, type Profile } from '../../content/profile.ts';
-import { ALL_CITY_MODELS, buildCity, FOUNTAIN } from './build.ts';
+import { ALL_CITY_MODELS, buildCity, FOUNTAIN, sharesMeshes } from './build.ts';
 import { createGlow, DoorRing } from './DoorRing.ts';
 import { buildInterior, INDOOR_LIGHT, INDOOR_VIEW, INTERIOR_MODELS } from './interiors.ts';
 import { Builder } from './kit.ts';
@@ -94,6 +95,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       let insideId: string | null = null;
       const enters: Record<string, () => void> = {};
       const exits: Record<string, () => void> = {};
+      const beforeRooms = new Set(ctx.scene.rootNodes);
       const interiors = city.doors.map(({ lot, x, z }, slot) => {
         const inside = buildInterior(kit, lot, slot, profile, glow);
         enters[lot.id] = () => {
@@ -149,6 +151,10 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
         for (const p of inside.props) ctx.markers.add(p.tag, { x: p.x, y: 0, z: p.z }, p.yaw);
         return inside;
       });
+      // The rooms (far from town) only switch on while the camera is near them, inside.
+      for (const n of ctx.scene.rootNodes) {
+        if (!beforeRooms.has(n) && !n.parent && n instanceof TransformNode && !sharesMeshes(n)) city.details.add(n);
+      }
 
       // Prop spots. The props feature decides what each tag looks like and how it breaks.
       const W = STREET.house.width;
@@ -221,6 +227,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       ctx.state.set('places', places);
       ctx.state.set('creatureSpawns', city.worlds.creatures);
       ctx.state.set('worldZones', city.worlds.zones);
+      ctx.state.set('contactLinks', profile.links);
 
       // Tech logos: smash for badges (ids stay stable as long as the house and its logo order do).
       breakableLogos(

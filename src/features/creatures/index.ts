@@ -105,10 +105,7 @@ export const creaturesFeature: Feature = {
         ctx.bus.emit('creature.defeated', { id: s.id, kind: s.kind, world: s.world ?? '' });
         // ★★★ hoppers split in two small ones.
         if (s.kind === 'hopper' && c.level === 2 && !minionOf.has(s.id)) summon(c.feet(), c, 2);
-        if (s.kind === 'guardian') {
-          boss.hide();
-          ctx.hud.toast(`🏆 The ${NAMES[s.world ?? ''] ?? 'guardian'} is beaten!`);
-        }
+        if (s.kind === 'guardian') boss.hide(); // the shrine says what's next (city)
       };
       ctx.sim.hits.add(c);
       ctx.sim.crowd.add(c.crowd);
