@@ -72,6 +72,8 @@ export class Relics {
     gem.convertToFlatShadedMesh();
     gem.material = hazards.glow(s.color);
     gem.isPickable = false;
+    // Placed now, not on the first frame: the detail areas file it by where it is at build time.
+    gem.position.set(at.x, at.y + 1.15, at.z);
     const ring = CreateCylinder('relic-ring', { height: 0.06, diameter: 2.1, tessellation: 24 }, b.scene);
     ring.material = hazards.glow(s.color);
     ring.visibility = 0.5;
