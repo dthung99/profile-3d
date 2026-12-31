@@ -18,6 +18,7 @@ export { ActorSlot, type Actor } from './Actor.ts';
 export { Models, type SpawnOptions, type Spawned } from './Models.ts';
 export { State, Bus, type GameState, type GameEvents } from './State.ts';
 export { Save } from './Save.ts';
-export { Sfx, type Tone } from './Sfx.ts';
+export { Sfx, type Tone, type Where } from './Sfx.ts';
+export { Music, type AmbienceLayer, type Mood } from './Music.ts';
 export { Hud, type HudButton, type Setting } from './ui/Hud.ts';
 export { buildPart, heartMesh, mergeParts, paintPlain, shapeMesh, type ShapePart, type ShapeMesh } from './Shapes.ts';

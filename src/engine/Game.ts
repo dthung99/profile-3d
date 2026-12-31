@@ -27,6 +27,7 @@ import { Models } from './Models.ts';
 import { Bus, State } from './State.ts';
 import { Save } from './Save.ts';
 import { Sfx } from './Sfx.ts';
+import { Music } from './Music.ts';
 import { Hud } from './ui/Hud.ts';
 import { perfMeter } from './ui/PerfMeter.ts';
 import { BlobShadows } from './BlobShadows.ts';
@@ -81,6 +82,8 @@ export interface GameContext {
   save: Save;
   /** Little synthesized sounds. */
   sfx: Sfx;
+  /** Generated background music and ambience (one mood at a time). */
+  music: Music;
   /** Top-left stats and buttons, toasts, popups, banners, settings. */
   hud: Hud;
   /** Called after every fixed simulation step. */
@@ -293,6 +296,7 @@ export async function startGame(opts: GameOptions): Promise<GameContext> {
     bus: new Bus(),
     save,
     sfx,
+    music: new Music(sfx),
     hud,
     onTick: (fn) => tickListeners.push(fn),
     onFrame: (fn) => frameListeners.push(fn),

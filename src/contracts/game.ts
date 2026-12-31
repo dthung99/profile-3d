@@ -157,6 +157,10 @@ declare module '../engine/State.ts' {
     contactLinks: { label: string; url: string }[];
     /** Set by city: each world's chosen level, 0..2 (= ★..★★★). Enemies and hazards follow it. */
     worldLevels: Record<string, number>;
+    /** Set by player: what the character is doing (idle, walk, run, air, dash, punch…). */
+    playerState: string;
+    /** Set by creatures: a guardian fight is on (its health bar shows). The music follows it. */
+    bossFight: boolean;
     /** Set by city: every breakable tech logo (id + tech name), for badge totals. */
     logos: { id: string; name: string }[];
   }
@@ -209,6 +213,18 @@ declare module '../engine/State.ts' {
     'fx.freeze': { x: number; y: number; z: number; thaw?: boolean };
     /** A short lightning zigzag between two points (Thunder charm). */
     'fx.zap': { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } };
+    /** Reached the roof of the relic tower in the town square. */
+    'tower.climbed': void;
+    /** A town fighter was beaten. */
+    'npc.defeated': void;
+    /** Something was bought in the shop. */
+    'gear.bought': void;
+    /** A breakable prop broke (crate, vase…). */
+    'prop.broken': { type: string };
+    /** A guarded treasure chest in town was smashed open. */
+    'chest.opened': void;
+    /** The first-visit controls tutorial finished or was skipped. */
+    'tutorial.done': void;
     /** First-visit intro popup was closed. */
     'intro.done': void;
   }

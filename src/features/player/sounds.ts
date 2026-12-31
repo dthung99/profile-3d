@@ -31,11 +31,15 @@ export const SOUNDS = {
     { wave: 'square', from: 140, to: 40, dur: 0.16, vol: 0.16 },
     { noise: true, from: 2500, to: 200, dur: 0.18, vol: 0.16 },
   ],
-  hurt: [{ wave: 'square', from: 300, to: 90, dur: 0.25, vol: 0.12 }],
+  hurt: [
+    { wave: 'triangle', from: 420, to: 120, dur: 0.22, vol: 0.11 },
+    { noise: true, from: 900, to: 200, dur: 0.15, vol: 0.09 },
+  ],
   shield: [{ wave: 'triangle', from: 900, to: 1500, dur: 0.15, vol: 0.12 }],
   die: [
-    { wave: 'square', from: 400, to: 300, dur: 0.18, vol: 0.12 },
-    { wave: 'square', from: 300, to: 200, dur: 0.18, vol: 0.12, delay: 0.18 },
-    { wave: 'square', from: 200, to: 70, dur: 0.5, vol: 0.12, delay: 0.36 },
+    { wave: 'triangle', from: 440, to: 330, dur: 0.2, vol: 0.12 },
+    { wave: 'triangle', from: 330, to: 220, dur: 0.2, vol: 0.12, delay: 0.2 },
+    { wave: 'triangle', from: 220, to: 70, dur: 0.6, vol: 0.13, delay: 0.4 },
+    { noise: true, from: 500, to: 60, dur: 0.6, vol: 0.08, delay: 0.4 },
   ],
 } satisfies Record<string, Tone[]>;

@@ -173,7 +173,7 @@ export const godFeature: Feature = {
     });
 
     // First visit: a little joke that is also the fastest way around.
-    if (!ctx.save.get('intro.seen', false)) {
+    const showIntro = () =>
       setTimeout(() => {
         closeIntro = ctx.hud.popup(
           `<div class="intro-ghost">👻</div><div><b>Psst…</b> press <kbd>K</kbd> to become a god.<small>Fly anywhere and open everything with one click.</small></div>`,
@@ -188,6 +188,10 @@ export const godFeature: Feature = {
           },
         );
       }, 900);
+    // After the controls tutorial (first visit), or right away if it's already done.
+    if (!ctx.save.get('intro.seen', false)) {
+      if (ctx.save.get('tutorial.seen', false)) showIntro();
+      else ctx.bus.on('tutorial.done', showIntro);
     }
   },
 };

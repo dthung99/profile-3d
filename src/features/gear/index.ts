@@ -109,7 +109,10 @@ export const gearFeature: Feature = {
     const shop = new ShopUi(ctx.hud, wallet, (ok, what) => {
       if (!ok) return ctx.sfx.play(...SOUNDS.nope);
       ctx.sfx.play(...(what === 'buy' ? SOUNDS.buy : SOUNDS.equip));
-      if (what === 'buy') stall?.cheer();
+      if (what === 'buy') {
+        stall?.cheer();
+        ctx.bus.emit('gear.bought');
+      }
     });
     wallet.onChange(() => {
       renderCoins();

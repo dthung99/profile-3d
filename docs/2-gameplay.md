@@ -171,3 +171,9 @@ Everything is data. Features talk through `ctx.state` / `ctx.bus`, typed in `src
 | A god-view place      | `places` state, set by `features/city`                                                                                                     |
 
 Progress lives in localStorage (`portfolio-city.v1.*`); ⚙️ → "Reset progress" clears it.
+
+## Sound, tutorial, achievements
+
+- **Sound** is all synthesized WebAudio, nothing downloaded. `engine/Sfx.ts` is the mixer: positional `playAt`, reverb per space (open, room, cave), a voice cap and a compressor. `engine/Music.ts` plays generative music (one `Mood` per place, plus a boss mood) and ambience layers. `features/audio` picks them from where you are and plays event sounds. Footsteps change with the surface underfoot (`player/steps.ts`). ⚙️ has Sound and Music toggles.
+- **Tutorial:** on the first visit, a skippable card teaches walk, look, run, jump, dash and fight (`features/tutorial`). ⚙️ → "Controls tutorial" plays it again.
+- **Achievements:** 17 of them (two secret), on 🏆 / J (`features/achievements`). Add one with an entry in `ACHIEVEMENTS`, counted from a bus event.

@@ -137,6 +137,17 @@ export class PlayerSim implements Hittable {
   fellBack = false;
   /** Set from outside (thin ice broke): next step goes back to the checkpoint. */
   plunge = false;
+  /** Sound cues for the feature (it plays them, then clears): a jump (1 ground, 2 in the air), */
+  jumped: 0 | 1 | 2 = 0;
+  /** touching down at this speed (m/s), */
+  impact = 0;
+  /** and being thrown up by lava or a spring pad. */
+  bounced: 'lava' | 'spring' | null = null;
+
+  /** Standing on something slippery (ice). */
+  get onIce(): boolean {
+    return this.grounded && this.traction < 0.6;
+  }
   /** Grip of what we stand on (1 = normal, low = ice). */
   private traction = 1;
   /** Thrown up by a spring or lava: the full arc, jump held or not. */
@@ -343,6 +354,7 @@ export class PlayerSim implements Hittable {
     this.jumpBuffer = input.jump ? P.jumpBuffer : Math.max(0, this.jumpBuffer - dt);
     const onGround = this.grounded || (this.sinceGround < P.coyoteTime && this.vy <= 0);
     if (this.jumpBuffer > 0 && onGround) {
+      this.jumped = 1;
       this.vy = P.jumpSpeed * jumpMul;
       this.grounded = false;
       this.sinceGround = 1;
@@ -350,6 +362,7 @@ export class PlayerSim implements Hittable {
     } else if (input.jump) {
       if (this.airJumps < (this.mods.airJumps ?? 0)) {
         this.airJumps++;
+        this.jumped = 2;
         this.vy = P.jumpSpeed * 0.9 * jumpMul; // rocket sneakers
       }
     }
@@ -694,7 +707,10 @@ export class PlayerSim implements Hittable {
       m.x = want.x;
       m.z = want.z;
     }
+    const wasGrounded = this.grounded;
+    const fallSpeed = -this.vy;
     this.grounded = this.controller.computedGrounded();
+    if (this.grounded && !wasGrounded && fallSpeed > 2) this.impact = fallSpeed;
     this.sinceGround = this.grounded ? 0 : this.sinceGround + dt;
     if (this.grounded && this.vy < 0) this.vy = 0;
     const ground = this.grounded ? this.groundUnder() : undefined;
@@ -750,6 +766,7 @@ export class PlayerSim implements Hittable {
       m.z += g.velocity.z * dt;
     }
     if (g.bounce) {
+      this.bounced = g.hurt ? 'lava' : 'spring';
       this.vy = g.bounce;
       this.sprung = true;
       this.grounded = false;

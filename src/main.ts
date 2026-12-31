@@ -10,6 +10,10 @@ import { creaturesFeature } from './features/creatures/index.ts';
 import { fxFeature } from './features/fx/index.ts';
 import { mobileFeature, playGate } from './features/mobile/index.ts';
 import { feedbackFeature } from './features/feedback/index.ts';
+import { audioFeature } from './features/audio/index.ts';
+import { tutorialFeature } from './features/tutorial/index.ts';
+import { achievementsFeature } from './features/achievements/index.ts';
+import { analyticsFeature } from './features/analytics/index.ts';
 
 // Remember every file loaded (default is 250), so the offline cache gets them all (see below).
 performance.setResourceTimingBufferSize(2000);
@@ -33,6 +37,10 @@ startGame({
     playerFeature({ spawn: SPAWN }),
     feedbackFeature,
     mobileFeature,
+    audioFeature,
+    tutorialFeature,
+    achievementsFeature,
+    analyticsFeature,
   ],
   onReady: () => {
     if (!gate) loading?.classList.add('done');

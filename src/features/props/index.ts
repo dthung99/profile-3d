@@ -3,6 +3,28 @@ import '../../contracts/game.ts';
 import { Debris } from './Debris.ts';
 import { Materials, PROP_DEFS } from './defs.ts';
 import { Prop, PropShapes } from './Prop.ts';
+import type { Tone } from '../../engine/index.ts';
+
+/** Breaking sounds by material: wood splinters, pottery shatters, metal clangs. */
+const BREAK: Record<'wood' | 'pot' | 'metal', Tone[]> = {
+  wood: [
+    { noise: true, band: 'bandpass', q: 1.2, from: 1400, to: 300, dur: 0.28, vol: 0.12 },
+    { wave: 'triangle', from: 160, to: 70, dur: 0.18, vol: 0.08 },
+    { noise: true, band: 'bandpass', q: 3, from: 2400, dur: 0.05, vol: 0.06, delay: 0.09 },
+  ],
+  pot: [
+    { noise: true, band: 'highpass', from: 3500, to: 6000, dur: 0.3, vol: 0.09 },
+    { wave: 'triangle', from: 1900, dur: 0.12, vol: 0.04, delay: 0.02 },
+    { wave: 'triangle', from: 2500, dur: 0.1, vol: 0.03, delay: 0.07 },
+    { wave: 'triangle', from: 3100, dur: 0.08, vol: 0.025, delay: 0.12 },
+  ],
+  metal: [
+    { wave: 'triangle', from: 620, to: 560, dur: 0.4, vol: 0.06 },
+    { wave: 'triangle', from: 930, to: 860, dur: 0.3, vol: 0.04 },
+    { noise: true, band: 'bandpass', from: 2000, to: 800, dur: 0.15, vol: 0.07 },
+  ],
+};
+const MATERIAL: Record<string, keyof typeof BREAK> = { vase: 'pot', mailbox: 'metal' };
 
 export { PROP_DEFS, type BreakKind, type PropDef } from './defs.ts';
 
@@ -42,6 +64,9 @@ export const propsFeature: Feature = {
           const c = p.position();
           debris.spawn(c, p.def.debris.count, p.def.debris.size, p.def.debris.colors, p.brokeBy.dirX, p.brokeBy.dirZ);
           if (p.def.coins) ctx.bus.emit('loot.drop', { x: c.x, y: c.y, z: c.z, coins: p.def.coins });
+          const type = p.id.split('-')[1] ?? '';
+          ctx.sfx.playAt(c, ...BREAK[MATERIAL[type] ?? 'wood']);
+          ctx.bus.emit('prop.broken', { type });
           p.brokeBy = null;
         }
       }

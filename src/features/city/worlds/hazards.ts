@@ -20,6 +20,31 @@ const AWAKE = 70;
 /** How close to a world's entrance re-arms its flags after a win (m). */
 const ENTRY_RADIUS = 10;
 
+/** Hazard sounds, played where they happen (quieter far away). */
+const HAZARD_SOUNDS = {
+  flag: [
+    { wave: 'triangle' as const, from: 784, dur: 0.12, vol: 0.07 },
+    { wave: 'triangle' as const, from: 1175, dur: 0.3, vol: 0.07, delay: 0.1 },
+    { noise: true, band: 'bandpass' as const, from: 1200, to: 2400, dur: 0.3, vol: 0.03 },
+  ],
+  flame: [
+    { noise: true, band: 'bandpass' as const, from: 500, to: 1600, dur: 0.6, vol: 0.09, attack: 0.05 },
+    { noise: true, from: 220, to: 120, dur: 0.6, vol: 0.08 },
+  ],
+  crackle: [{ noise: true, band: 'bandpass' as const, q: 3, from: 2200, to: 900, dur: 0.5, vol: 0.05 }],
+  whistle: [{ wave: 'sine' as const, from: 2400, to: 900, dur: 0.9, vol: 0.025, attack: 0.3 }],
+  shatter: [
+    { noise: true, band: 'highpass' as const, from: 4000, to: 7000, dur: 0.35, vol: 0.09 },
+    { wave: 'triangle' as const, from: 2200, dur: 0.12, vol: 0.04, delay: 0.02 },
+    { wave: 'triangle' as const, from: 2900, dur: 0.1, vol: 0.03, delay: 0.08 },
+  ],
+  boom: [
+    { noise: true, from: 700, to: 60, dur: 0.6, vol: 0.16 },
+    { wave: 'sine' as const, from: 90, to: 35, dur: 0.5, vol: 0.14 },
+  ],
+  gust: [{ noise: true, band: 'bandpass' as const, from: 300, to: 1400, dur: 1.8, vol: 0.09, attack: 0.6 }],
+};
+
 export class Hazards {
   readonly ctx: GameContext;
   private readonly movers: Mover[] = [];
@@ -153,6 +178,7 @@ export class Hazards {
         this.ctx.bus.emit('player.checkpoint', { x: at.x, y: at.y + 1.2, z: at.z });
         if (done) return;
         done = true;
+        this.ctx.sfx.playAt(at, ...HAZARD_SOUNDS.flag);
         cloth.material = lit;
         this.ctx.hud.toast('🚩 Checkpoint', 1500);
         this.ctx.bus.emit('fx.impact', { x: at.x, y: at.y + 2, z: at.z, power: 0.6 });
@@ -193,6 +219,7 @@ export class Hazards {
         const u = clock / beat;
         const burning = u > 0.6;
         if (!burning) return;
+        if ((clock - dt) / beat <= 0.6) this.ctx.sfx.playAt(at, ...HAZARD_SOUNDS.flame);
         const p = this.player();
         if (p && Math.hypot(p.x - at.x, p.z - at.z) < 1.1 && p.y > at.y - 0.5 && p.y < at.y + HEIGHT)
           this.hurt({ x: at.x + 0.01, y: at.y, z: at.z }, 1, 6, true, 'fire');
@@ -259,6 +286,7 @@ export class Hazards {
               if (p && Math.hypot(p.x - spot.x, p.z - spot.z) < 1.1 && Math.abs(p.y - spot.y - 0.9) < 1.6)
                 this.hurt(spot, 1, 5, true);
               this.ctx.bus.emit('fx.impact', { x: spot.x, y: spot.y + 0.3, z: spot.z, power: 0.8 });
+              this.ctx.sfx.playAt(spot, ...HAZARD_SOUNDS.shatter);
             }
           }
           return;
@@ -279,6 +307,7 @@ export class Hazards {
           Object.assign(d.spot, { x: p.x + Math.cos(a) * r, y: center.y, z: p.z + Math.sin(a) * r });
         });
         falling = 0;
+        this.ctx.sfx.playAt(p, ...HAZARD_SOUNDS.whistle);
       },
       draw: () => {
         for (const d of drops) {
@@ -454,6 +483,7 @@ export class Hazards {
         const p = this.player();
         if (t >= 0) {
           t += dt;
+          if (t > WARN && t - dt <= WARN) this.ctx.sfx.playAt(spot, ...HAZARD_SOUNDS.flame);
           if (t > WARN && t < WARN + BURN && p)
             if (Math.hypot(p.x - spot.x, p.z - spot.z) < 1.1 && p.y > spot.y - 0.5 && p.y < spot.y + 4)
               this.hurt({ x: spot.x + 0.01, y: spot.y, z: spot.z }, 1, 6, true, 'fire');
@@ -466,6 +496,7 @@ export class Hazards {
             if (p && Math.hypot(p.x - land.x, p.z - land.z) < 1.3 && Math.abs(p.y - land.y - 0.9) < 1.6)
               this.hurt(land, 1, 8, true, 'fire');
             this.ctx.bus.emit('fx.impact', { x: land.x, y: land.y + 0.3, z: land.z, power: 1.2 });
+            this.ctx.sfx.playAt(land, ...HAZARD_SOUNDS.boom);
           }
         }
         const lvl = this.level(world);
@@ -477,9 +508,11 @@ export class Hazards {
         if (lvl === 2 && bt < 0 && Math.random() < 0.5) {
           Object.assign(land, { x: p.x, y: p.y - 0.9, z: p.z });
           bt = 0;
+          this.ctx.sfx.playAt(crater, ...HAZARD_SOUNDS.boom);
         } else if (t < 0) {
           Object.assign(spot, { x: p.x, y: p.y - 0.9, z: p.z });
           t = 0;
+          this.ctx.sfx.playAt(spot, ...HAZARD_SOUNDS.crackle);
         }
       },
       draw: () => {
@@ -554,6 +587,7 @@ export class Hazards {
         wait = lvl === 2 ? 3 + Math.random() * 2 : 4 + Math.random() * 3;
         dir = Math.random() * Math.PI * 2;
         t = 0;
+        this.ctx.sfx.play(...HAZARD_SOUNDS.gust);
       },
       draw: () => {
         const p = this.player();

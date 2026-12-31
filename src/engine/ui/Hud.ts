@@ -33,12 +33,14 @@ export class Hud {
   private readonly settings: Setting[] = [];
   private readonly actions: ActionMap;
   private readonly panel: Panel;
+  private readonly sfx: Sfx;
   /** The button whose panel is open, so its key closes it again. */
   private panelOwner: string | null = null;
 
   constructor(actions: ActionMap, panel: Panel, save: Save, sfx: Sfx, parent: HTMLElement = document.body) {
     this.actions = actions;
     this.panel = panel;
+    this.sfx = sfx;
     this.root = document.createElement('div');
     this.root.className = 'hud';
     this.root.innerHTML = `<div class="hud-stats"></div><div class="hud-bar"></div>`;
@@ -58,6 +60,18 @@ export class Hud {
       set: (on) => {
         sfx.muted = !on;
         save.set('settings.muted', !on);
+      },
+    });
+    sfx.music = save.get('settings.music', true);
+    this.setting({
+      id: 'music',
+      label: '🎵 Music',
+      kind: 'toggle',
+      order: 1,
+      get: () => sfx.music,
+      set: (on) => {
+        sfx.music = on;
+        save.set('settings.music', on);
       },
     });
     let armed = false;
@@ -136,6 +150,7 @@ export class Hud {
       el.innerHTML = html;
       this.toasts.appendChild(el);
       this.shownToasts.push(html);
+      this.sfx.play(...TOAST_SOUND);
       // A queue behind it: shorter turns, so nothing waits long.
       const stay = this.queuedToasts.length ? Math.min(ms, 1800) : ms;
       setTimeout(() => el.classList.add('out'), stay);
@@ -246,6 +261,12 @@ export class Hud {
     this.openPanel('settings', el, { accent: '#8d99ae' });
   }
 }
+
+/** A soft two-note pop when a toast appears. */
+const TOAST_SOUND = [
+  { wave: 'sine' as const, from: 880, dur: 0.08, vol: 0.05 },
+  { wave: 'sine' as const, from: 1320, dur: 0.14, vol: 0.04, delay: 0.06 },
+];
 
 function keyName(code: string): string {
   return code.replace(/^Key/, '').replace(/^Digit/, '');

@@ -11,6 +11,7 @@ import { smashableScenery } from './scenery.ts';
 import type { Place } from '../../contracts/game.ts';
 import { aboutPanel } from './panels.ts';
 import { ABOUT_ROUTE, houseSlug, parseRoute, routeHash } from './routes.ts';
+import { runTower, TOWER } from './tower.ts';
 
 export { SPAWN } from './layout.ts';
 
@@ -27,6 +28,7 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       await ctx.models.load(...ALL_CITY_MODELS, ...INTERIOR_MODELS);
       const layout = layoutCity(profile);
       const city = buildCity(ctx, layout, profile);
+      runTower(ctx, city.tower);
       const glow = createGlow(ctx.scene);
       const rings = [
         new DoorRing('welcome', ctx.scene, glow, city.welcome.x, city.welcome.z),
@@ -202,6 +204,15 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
       // God view: every house from the street and every room inside.
       const places: Place[] = [
         { id: 'plaza', label: 'Plaza & Gadget Stall', icon: '🛍️', group: 'Street', x: 2, z: -3, yaw: 0 },
+        {
+          id: 'tower',
+          label: 'Relic Tower',
+          icon: '🗼',
+          group: 'Street',
+          x: TOWER.x + 7,
+          z: TOWER.z,
+          yaw: -Math.PI / 2,
+        },
         ...city.doors.map(({ lot, x, z }, i) => ({
           id: `${lot.id}-front`,
           label: lot.title,

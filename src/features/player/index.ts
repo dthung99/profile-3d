@@ -6,6 +6,7 @@ import { PlayerControls } from './PlayerControls.ts';
 import { PlayerSim, type PlayerSnapshot } from './PlayerSim.ts';
 import { CHARACTER_MODEL, characterModel, DEFAULT_CHARACTER, PlayerView } from './PlayerView.ts';
 import { SOUNDS } from './sounds.ts';
+import { BodySounds, surfaceAt } from './steps.ts';
 import { StaminaBar } from './staminaBar.ts';
 import { charms } from './charms.ts';
 
@@ -199,6 +200,7 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
           movePower = m.power;
           s.moveFired = null;
         }
+        if (s.state !== lastState) ctx.state.set('playerState', s.state);
         lastState = s.state;
         if (s.landed.length) {
           const power = s.state === 'move' ? movePower : s.state === 'heavy' ? 2 : s.combo === 3 ? 1.6 : 1;
@@ -250,11 +252,21 @@ export function playerFeature(opts: PlayerOptions = {}): Feature {
         const stamina = s.mods.fly && s.stamina < 1 ? Math.round(s.stamina * 20) / 20 : null;
         if (stamina !== lastStamina) ctx.state.set('stamina', (lastStamina = stamina));
       });
+      const body = new BodySounds();
       ctx.onTick(() => {
         for (const p of players) {
           p.prev = p.curr;
           p.curr = p.sim.snapshot();
         }
+        const s = me.sim;
+        const moved = Math.min(1, Math.hypot(me.curr.x - me.prev.x, me.curr.z - me.prev.z));
+        const cues = { jumped: s.jumped, impact: s.impact, bounced: s.bounced };
+        s.jumped = 0;
+        s.impact = 0;
+        s.bounced = null;
+        if (ctx.state.get('mode') !== 'play') return;
+        const surface = surfaceAt(inWorld, me.curr.x, s.onIce);
+        body.update(ctx.sfx, me.curr, cues, moved, surface, { hp: s.hp, max: s.maxHp }, 1 / 60);
       });
       ctx.onFrame((alpha) => {
         for (const p of players) p.view.update(p.prev, p.curr, alpha);

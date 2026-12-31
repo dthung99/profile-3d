@@ -10,6 +10,7 @@ import { heartMesh, type GameContext } from '../../engine/index.ts';
 import { buildHouse } from './houses.ts';
 import { Builder, rng, signMesh, type Smashable } from './kit.ts';
 import { buildWorlds, SHORE, type WorldsOut } from './worlds/index.ts';
+import { buildTower, TOWER, type Tower } from './tower.ts';
 import { STREET, toWorld, type CityLayout, type HouseLot } from './layout.ts';
 
 /** glTF models the street uses (CC0 / MIT, see public/models/CREDITS.md). */
@@ -32,6 +33,11 @@ export const ALL_CITY_MODELS: string[] = Object.values(CITY_MODELS).flat();
 
 /** Small deterministic random, so the town looks the same on every visit. */
 const FLOWERS = ['#ef476f', '#ffd166', '#f78c6b', '#ffffff', '#c77dff'];
+
+/** Inside the relic tower's plinth (plus `pad` m): no trees or flowers there. */
+function nearTower(x: number, z: number, pad: number): boolean {
+  return Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.radius + 2.3 + pad;
+}
 
 /** Where the zebra crossing runs across the road: halfway between the first two houses. */
 const CROSSWALK_Z = STREET.firstHouseZ + STREET.houseSpacingZ / 2;
@@ -374,6 +380,8 @@ export interface BuiltCity {
   smashables: Smashable[];
   /** The four worlds around the town: god-view spots and enemies. */
   worlds: WorldsOut;
+  /** The relic tower on the lawn (city/tower). */
+  tower: Tower;
   /** The healing fountain on the plaza: its floating heart spins (city/index). */
   fountain: { x: number; z: number; heart: Mesh };
   /** Small things that switch off a short way from the camera (world traps, rooms): see DETAIL_REACH. */
@@ -412,7 +420,9 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     if (Math.abs(z + 1.5 - midZ) < 6) continue; // keep the way to the bridges clear
     for (const side of [-1, 1]) {
       buildPine(b, side * (bounds.halfX - 3 - rand() * 2), z + (side > 0 ? 3 : 0) + rand() * 2, 1.2, rand);
-      buildRoundTree(b, side * (bounds.halfX - 8 - rand() * 2), z + 1.5 + rand() * 2, 1.05, pickLeaves(rand), rand);
+      const tx = side * (bounds.halfX - 8 - rand() * 2);
+      const tz = z + 1.5 + rand() * 2;
+      if (!nearTower(tx, tz, 2)) buildRoundTree(b, tx, tz, 1.05, pickLeaves(rand), rand);
     }
   }
   // Street trees on both sidewalks, kept clear of doors, lamps, hydrants, mailboxes and benches.
@@ -499,6 +509,7 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     const z = bounds.minZ + 2 + rand() * (bounds.maxZ - bounds.minZ - 4);
     if (layout.houses.some((h) => Math.abs(h.x - x) < 6 && Math.abs(h.z - z) < 5.5)) continue; // yards
     if (Math.abs(x) < 8.5 && z < 4.5) continue; // plaza
+    if (nearTower(x, z, 0.5)) continue;
     const height = 0.35 + rand() * 0.25;
     const yaw = rand() * 6.28;
     if (ctx.lite && i % 2) continue; // phones: half the tufts (same spots for the rest)
@@ -512,6 +523,7 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     const z = bounds.minZ + 3 + rand() * (bounds.maxZ - bounds.minZ - 6);
     if (layout.houses.some((h) => Math.abs(h.x - x) < 7 && Math.abs(h.z - z) < 6)) return null;
     if (Math.abs(x) < 9 && z < 5) return null;
+    if (nearTower(x, z, 1.5)) return null;
     return { x, z };
   };
   for (let i = 0; i < 26; i++) {
@@ -581,6 +593,7 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     clouds.push(c.root);
   }
 
+  const tower = buildTower(ctx, b);
   const before = new Set(ctx.scene.rootNodes);
   const worlds = buildWorlds(ctx, b, bounds);
   const areas = new Areas(ctx);
@@ -595,7 +608,18 @@ export function buildCity(ctx: GameContext, layout: CityLayout, profile: { name:
     details.add(n);
   }
   if (ctx.lite) dropSmallFar(ctx.scene);
-  return { doors, welcome, spinners: b.spinners, sky, clouds, smashables: b.smashables, worlds, fountain, details };
+  return {
+    doors,
+    welcome,
+    spinners: b.spinners,
+    sky,
+    clouds,
+    smashables: b.smashables,
+    worlds,
+    fountain,
+    details,
+    tower,
+  };
 }
 
 /** A model template: its instances live elsewhere, so it must never switch off with an area. */

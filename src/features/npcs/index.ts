@@ -10,6 +10,14 @@ import { Npc, type NpcWorld } from './Npc.ts';
 const ACTIVE_RANGE = 30;
 /** A defeated enemy comes back after this long (somewhere you aren't looking). */
 const RESPAWN = 25;
+/** The lid creaks, then a sparkle. */
+const CHEST_SOUND = [
+  { wave: 'triangle' as const, from: 180, to: 320, dur: 0.3, vol: 0.05 },
+  { noise: true, band: 'bandpass' as const, from: 2600, dur: 0.05, vol: 0.06, delay: 0.28 },
+  { wave: 'triangle' as const, from: 1047, dur: 0.12, vol: 0.06, delay: 0.32 },
+  { wave: 'triangle' as const, from: 1319, dur: 0.12, vol: 0.06, delay: 0.42 },
+  { wave: 'triangle' as const, from: 1568, dur: 0.3, vol: 0.06, delay: 0.52 },
+];
 const SOUNDS = {
   hit: [{ wave: 'square' as const, from: 220, to: 120, dur: 0.1, vol: 0.08 }],
   die: [{ from: 900, to: 100, dur: 0.4, vol: 0.12, noise: true }],
@@ -65,6 +73,7 @@ export const npcsFeature: Feature = {
       };
       npc.onDeath = () => {
         ctx.sfx.play(...SOUNDS.die);
+        if (def.brain !== 'townsfolk') ctx.bus.emit('npc.defeated');
         const p = npc.position();
         const coins = npc.stats.coins;
         const bonus = coins * Math.min(2, npc.crits);
@@ -118,6 +127,8 @@ export const npcsFeature: Feature = {
     for (const g of zones.filter((z) => z.kind === 'guard')) {
       const chest = new Chest(ctx, g.x, g.z + 1.5, (at) => {
         ctx.bus.emit('loot.drop', { ...at, coins: 30 });
+        ctx.bus.emit('chest.opened');
+        ctx.sfx.playAt(at, ...CHEST_SOUND);
         ctx.hud.toast('🧰 Treasure!');
       });
       ctx.onFrame((_a, dt) => chest.update(dt));

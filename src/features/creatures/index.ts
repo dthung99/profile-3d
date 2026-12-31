@@ -21,10 +21,27 @@ const SHOT_LIFE = 2.6;
 const WAVE_SPEED = 7;
 const WAVE_RANGE = 7;
 const SOUNDS = {
-  hit: [{ wave: 'square' as const, from: 260, to: 140, dur: 0.1, vol: 0.08 }],
-  die: [{ from: 1000, to: 120, dur: 0.45, vol: 0.12, noise: true }],
-  shoot: [{ wave: 'triangle' as const, from: 700, to: 300, dur: 0.15, vol: 0.05 }],
-  slam: [{ from: 140, to: 40, dur: 0.5, vol: 0.16, noise: true }],
+  hit: [
+    { wave: 'triangle' as const, from: 300, to: 140, dur: 0.1, vol: 0.08 },
+    { noise: true, band: 'bandpass' as const, from: 1400, to: 500, dur: 0.07, vol: 0.06 },
+  ],
+  die: [
+    { noise: true, from: 1000, to: 120, dur: 0.45, vol: 0.12 },
+    { wave: 'triangle' as const, from: 520, to: 90, dur: 0.4, vol: 0.06 },
+  ],
+  shoot: [
+    { wave: 'triangle' as const, from: 700, to: 300, dur: 0.15, vol: 0.06 },
+    { noise: true, band: 'bandpass' as const, from: 2400, to: 900, dur: 0.14, vol: 0.04 },
+  ],
+  slam: [
+    { noise: true, from: 160, to: 40, dur: 0.55, vol: 0.18 },
+    { wave: 'sine' as const, from: 90, to: 35, dur: 0.5, vol: 0.18 },
+  ],
+  /** A guardian falls: a long low crash and a rising chime. */
+  bossDie: [
+    { noise: true, from: 600, to: 50, dur: 1.4, vol: 0.2 },
+    { wave: 'sine' as const, from: 70, to: 30, dur: 1.2, vol: 0.2 },
+  ],
 };
 const NAMES: Record<string, string> = {
   canyon: 'Stone Golem',
@@ -98,8 +115,8 @@ export const creaturesFeature: Feature = {
         ctx.bus.emit('fx.freeze', { x: p.x, y: p.y, z: p.z, thaw: !on });
       };
       c.onDeath = () => {
-        ctx.sfx.play(...SOUNDS.die);
         const p = c.position();
+        ctx.sfx.playAt(p, ...(s.kind === 'guardian' ? SOUNDS.bossDie : SOUNDS.die));
         ctx.bus.emit('fx.impact', { ...p, power: s.kind === 'guardian' ? 2 : 1 });
         ctx.bus.emit('loot.drop', { ...p, coins: c.stats.coins * (1 + Math.min(2, c.crits)) });
         ctx.bus.emit('creature.defeated', { id: s.id, kind: s.kind, world: s.world ?? '' });
@@ -151,12 +168,12 @@ export const creaturesFeature: Feature = {
       prey: () => (ctx.state.get('mode') === 'play' ? (actor()?.position() ?? null) : null),
       hurt: (by, from, damage, force, knockdown) => hurt(ctx, by, from, damage, force, knockdown),
       shoot: (from, to, c) => {
-        ctx.sfx.play(...SOUNDS.shoot);
+        ctx.sfx.playAt(from, ...SOUNDS.shoot);
         shots.fire(from, to, c.spawn.skin, c.level === 2);
       },
       summon: (at, c, n) => summon(at, c, n),
       slam: (at, c) => {
-        ctx.sfx.play(...SOUNDS.slam);
+        ctx.sfx.playAt(at, ...SOUNDS.slam);
         ctx.bus.emit('fx.impact', { ...at, power: 1.5 });
         const mesh = CreateTorus('slam', { diameter: 2, thickness: 0.25, tessellation: 24 }, ctx.scene);
         mesh.material = ringMat;
@@ -225,6 +242,7 @@ export const creaturesFeature: Feature = {
         w.mesh.scaling.set(w.r, 1, w.r);
         w.mesh.visibility = 1 - w.r / WAVE_RANGE;
       }
+      if (!!engaged !== ctx.state.get('bossFight')) ctx.state.set('bossFight', !!engaged);
       if (engaged) boss.show(NAMES[engaged.spawn.world ?? ''] ?? 'Guardian', engaged.hp / engaged.stats.hp);
       else boss.hide();
       ctx.debug.set('creatures', `creatures ${all.filter((c) => c.active).length}/${all.length}`);
