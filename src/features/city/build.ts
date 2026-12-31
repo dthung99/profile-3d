@@ -380,7 +380,7 @@ export interface BuiltCity {
   smashables: Smashable[];
   /** The four worlds around the town: god-view spots and enemies. */
   worlds: WorldsOut;
-  /** The relic tower on the lawn (city/tower). */
+  /** The relic tower in the last lot on the right of the street (city/tower). */
   tower: Tower;
   /** The healing fountain on the plaza: its floating heart spins (city/index). */
   fountain: { x: number; z: number; heart: Mesh };

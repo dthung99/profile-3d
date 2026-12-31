@@ -59,7 +59,7 @@ Each gives a power that's fun everywhere, in town too:
 
 Worlds are free to explore in any order.
 
-**Final reward (built):** the relic tower on the lawn left of the street. Each relic lights one of
+**Final reward (built):** the relic tower in the last lot on the right of the street. Each relic lights one of
 four sockets above its door; all four open it, and a lift rides up to the roof: the best view in
 town, a chest, the "Folioville completed" banner and the 🗼 achievement. No item (wings are strong
 enough).

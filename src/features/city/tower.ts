@@ -10,16 +10,18 @@ import type { GameContext, Tone } from '../../engine/index.ts';
 import type { Builder } from './kit.ts';
 
 /**
- * The relic tower: a tall stone tower on the lawn left of the street. Its door has four sockets,
+ * The relic tower: a tall stone tower in the last lot on the right of the street, facing the road. Its door has four sockets,
  * one per world; each relic you bring lights one. All four open the door, and a lift inside takes
  * you to the roof: the best view in town, and a chest with the game's last reward.
  */
-export const TOWER = { x: -20, z: 33, radius: 3, height: 16, base: 0.5 } as const;
+export const TOWER = { x: 13, z: 52, radius: 3, height: 16, base: 0.5 } as const;
+/** Which way the door faces along x: toward the road (-1 when the tower stands right of it). */
+export const FACING = -Math.sign(TOWER.x);
 /** The roof floor's top, and where a standing character's center is up there. */
 const ROOF_TOP = TOWER.base + TOWER.height + 0.78;
 const ROOF_Y = ROOF_TOP + 1;
 /** The door faces the street (+x). */
-const FRONT = TOWER.x + TOWER.radius;
+const FRONT = TOWER.x + FACING * TOWER.radius;
 
 /** The four worlds, in socket order (left to right above the door), with their colors. */
 const SOCKETS = [
@@ -145,14 +147,15 @@ export function buildTower(ctx: GameContext, b: Builder): Tower {
     gem.rotation.set(Math.PI / 4, -a, 0);
   });
   // A stepping-stone path from the pavement to the door.
-  for (let px = -5.6; px > FRONT + 1.8; px -= 1.1) {
+  for (let d = 5.6; d < Math.abs(TOWER.x) - r - 1.8; d += 1.1) {
+    const px = -FACING * d;
     const stone = b.box('tower-path', 0.9, 0.06, 1.3 + ((px * 7) % 0.3), '#c9bfae', { cast: false });
     stone.position.set(px, 0.11, z + Math.sin(px * 1.7) * 0.15);
   }
   // The door: an arch of trim stone, a dark recess, and the socket panel above.
   const frame = (w: number, hh: number, d: number, y: number, dz: number, color: string) => {
     const m = b.box('tower-door', d, hh, w, color);
-    m.position.set(FRONT + d / 2 - 0.05, y, z + dz);
+    m.position.set(FRONT + FACING * (d / 2 - 0.05), y, z + dz);
     return m;
   };
   frame(0.4, 3.4, 0.35, base + 1.7, -1.25, TRIM);
@@ -168,29 +171,29 @@ export function buildTower(ctx: GameContext, b: Builder): Tower {
     const cup = CreateCylinder('tower-socket', { height: 0.12, diameter: 0.5, tessellation: 10 }, b.scene);
     b.finish(cup, DARK, { cast: false });
     cup.rotation.z = Math.PI / 2;
-    cup.position.set(FRONT + 0.32, base + 4.35, z + dz);
+    cup.position.set(FRONT + FACING * 0.32, base + 4.35, z + dz);
     const mesh = CreatePolyhedron(`tower-crystal-${s.world}`, { type: 1, size: 0.2 }, b.scene);
     const mat = own(ctx, mesh, '#5c5c66');
-    mesh.position.set(FRONT + 0.48, base + 4.35, z + dz);
+    mesh.position.set(FRONT + FACING * 0.48, base + 4.35, z + dz);
     mesh.scaling.y = 1.5;
     return { mesh, mat, color: s.color };
   });
   const door = CreateBox('tower-door-slab', { width: 0.28, height: 3, depth: 2.1 }, b.scene);
   own(ctx, door, '#8d7b68');
-  door.position.set(FRONT + 0.12, base + 1.5, z);
+  door.position.set(FRONT + FACING * 0.12, base + 1.5, z);
   ctx.castShadow(door);
   // Carved lines on the slab: a ring of four, like the sockets.
   for (let i = 0; i < 4; i++) {
     const rune = CreateBox('tower-rune', { width: 0.04, height: 0.5, depth: 0.08 }, b.scene);
     own(ctx, rune, '#5e5246');
     rune.parent = door;
-    rune.position.set(0.15, 0.2, (i - 1.5) * 0.4);
+    rune.position.set(FACING * 0.15, 0.2, (i - 1.5) * 0.4);
   }
   const portal = CreateBox('tower-portal', { width: 0.05, height: 2.9, depth: 2 }, b.scene);
   own(ctx, portal, '#ffcf5a', true);
-  portal.position.set(FRONT + 0.1, base + 1.5, z);
+  portal.position.set(FRONT + FACING * 0.1, base + 1.5, z);
   portal.setEnabled(false);
-  const doorCollider = b.boxCollider(FRONT + 0.2, base + 1.5, z, 0.3, 1.5, 1.1);
+  const doorCollider = b.boxCollider(FRONT + FACING * 0.2, base + 1.5, z, 0.3, 1.5, 1.1);
   const beacon = CreatePolyhedron('tower-beacon', { type: 1, size: 0.55 }, b.scene);
   const beaconMat = own(ctx, beacon, '#7a7a85');
   beacon.position.set(x, top + 5.1, z);
@@ -198,7 +201,7 @@ export function buildTower(ctx: GameContext, b: Builder): Tower {
   // The roof chest, under the pavilion, facing the lift (its lid hinges open).
   const chest = new TransformNode('tower-chest-root', b.scene);
   chest.position.set(x, top, z);
-  chest.rotation.y = Math.PI / 2;
+  chest.rotation.y = (FACING * Math.PI) / 2;
   const chestBody = CreateBox('tower-chest', { width: 1.1, height: 0.6, depth: 0.75 }, b.scene);
   own(ctx, chestBody, '#8b5a2b');
   chestBody.parent = chest;
@@ -245,8 +248,8 @@ export function runTower(ctx: GameContext, t: Tower): void {
   let open = false;
   let doorT = 0;
   const claimed = () => ctx.save.get('tower.claimed', false);
-  const outside = { x: FRONT + 2.4, z: TOWER.z, yaw: Math.PI / 2 };
-  const onRoof = { x: TOWER.x + 2.2, z: TOWER.z, yaw: -Math.PI / 2 };
+  const outside = { x: FRONT + FACING * 2.4, z: TOWER.z, yaw: (FACING * Math.PI) / 2 };
+  const onRoof = { x: TOWER.x + FACING * 2.2, z: TOWER.z, yaw: (-FACING * Math.PI) / 2 };
 
   const refresh = (animate: boolean) => {
     const now = lit();
@@ -275,7 +278,7 @@ export function runTower(ctx: GameContext, t: Tower): void {
 
   const door = {
     id: 'relic-tower',
-    position: { x: FRONT + 0.8, y: 0, z: TOWER.z },
+    position: { x: FRONT + FACING * 0.8, y: 0, z: TOWER.z },
     radius: 2.4,
     label: '',
     kind: 'door' as const,

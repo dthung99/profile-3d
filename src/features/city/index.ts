@@ -11,7 +11,7 @@ import { smashableScenery } from './scenery.ts';
 import type { Place } from '../../contracts/game.ts';
 import { aboutPanel } from './panels.ts';
 import { ABOUT_ROUTE, houseSlug, parseRoute, routeHash } from './routes.ts';
-import { runTower, TOWER } from './tower.ts';
+import { FACING, runTower, TOWER } from './tower.ts';
 
 export { SPAWN } from './layout.ts';
 
@@ -209,9 +209,9 @@ export function cityFeature(profile: Profile = PROFILE): Feature {
           label: 'Relic Tower',
           icon: '🗼',
           group: 'Street',
-          x: TOWER.x + 7,
+          x: TOWER.x + FACING * 7,
           z: TOWER.z,
-          yaw: -Math.PI / 2,
+          yaw: (-FACING * Math.PI) / 2,
         },
         ...city.doors.map(({ lot, x, z }, i) => ({
           id: `${lot.id}-front`,
