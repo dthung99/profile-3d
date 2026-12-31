@@ -7,8 +7,8 @@ interface Lesson {
   title: string;
   keys: string;
   touch: string;
-  /** Called every frame with how far you walked and turned since this lesson began. Done when true. */
-  done(p: Progress): boolean;
+  /** How far along this lesson is, 0..1 (done at 1). Called every frame. */
+  progress(p: Progress): number;
 }
 
 interface Progress {
@@ -16,50 +16,55 @@ interface Progress {
   turned: number;
   /** Seconds spent in each player state since this lesson began. */
   time: Record<string, number>;
+  /** X was pressed (a weapon may turn the heavy hit into a swing). */
+  heavyKey?: boolean;
 }
 
 const LESSONS: Lesson[] = [
   {
     icon: '🚶',
     title: 'Walk around',
-    keys: '<kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> to walk',
+    keys: '<kbd data-code="ArrowLeft">←</kbd><kbd data-code="ArrowUp">↑</kbd><kbd data-code="ArrowDown">↓</kbd><kbd data-code="ArrowRight">→</kbd> to walk',
     touch: 'Touch the left side and drag to walk',
-    done: (p) => p.walked > 5,
+    progress: (p) => p.walked / 5,
   },
   {
     icon: '🎥',
     title: 'Look around',
-    keys: '<kbd>A</kbd> <kbd>D</kbd> turn the camera, <kbd>W</kbd> <kbd>S</kbd> tilt it (or drag with the mouse)',
+    keys: '<kbd data-code="KeyA">A</kbd> <kbd data-code="KeyD">D</kbd> turn the camera, <kbd data-code="KeyW">W</kbd> <kbd data-code="KeyS">S</kbd> tilt it (or drag with the mouse)',
     touch: 'Drag on the right side to turn the camera',
-    done: (p) => p.turned > 1.2,
+    progress: (p) => p.turned / 1.2,
   },
   {
     icon: '🏃',
     title: 'Run',
     keys: 'Double-tap an arrow and hold it to run',
     touch: 'Drag the stick all the way out to run',
-    done: (p) => (p.time.run ?? 0) > 0.8,
+    progress: (p) => (p.time.run ?? 0) / 0.8,
   },
   {
     icon: '⤒',
     title: 'Jump',
-    keys: '<kbd>Space</kbd> to jump (hold it for a higher jump)',
+    keys: '<kbd data-code="Space">Space</kbd> to jump (hold it for a higher jump)',
     touch: 'Tap <b>Jump</b>',
-    done: (p) => (p.time.air ?? 0) > 0.3,
+    progress: (p) => (p.time.air ?? 0) / 0.3,
   },
   {
     icon: '💨',
     title: 'Dash',
-    keys: '<kbd>Z</kbd> to dash: quick, and great for dodging',
+    keys: '<kbd data-code="KeyZ">Z</kbd> to dash: quick, and great for dodging',
     touch: 'Tap <b>Dash</b>',
-    done: (p) => (p.time.dash ?? 0) > 0,
+    progress: (p) => ((p.time.dash ?? 0) > 0 ? 1 : 0),
   },
   {
     icon: '👊',
     title: 'Fight',
-    keys: '<kbd>C</kbd> to hit (press again for a combo), <kbd>X</kbd> for a heavy hit',
-    touch: 'Tap <b>Hit</b>, or <b>Heavy</b> for a big one',
-    done: (p) => (p.time.punch ?? 0) + (p.time.swing ?? 0) + (p.time.heavy ?? 0) + (p.time.move ?? 0) > 0.3,
+    keys: '<kbd data-code="KeyC">C</kbd> to hit, then <kbd data-code="KeyX">X</kbd> for a heavy hit: try both',
+    touch: 'Tap <b>Hit</b>, then <b>Heavy</b>: try both',
+    // Both: a normal hit (punch or weapon swing) and a heavy one, half the bar each.
+    progress: (p) =>
+      ((p.time.punch ?? 0) + (p.time.swing ?? 0) + (p.time.move ?? 0) > 0.15 ? 0.5 : 0) +
+      ((p.time.heavy ?? 0) > 0.15 || p.heavyKey ? 0.5 : 0),
   },
 ];
 
@@ -78,7 +83,8 @@ const SOUNDS = {
 
 /**
  * First visit: a short card at the bottom teaches the controls one at a time (walk, look, run,
- * jump, dash, fight). Each step ticks itself off when you do it. Skip any time; ⚙️ can replay it.
+ * jump, dash, fight). The keys light up as you press them, a bar fills as you do it, and each
+ * step ends on a green "Nice!" before the next slides in. Skip any time; ⚙️ can replay it.
  */
 export const tutorialFeature: Feature = {
   name: 'tutorial',
@@ -86,7 +92,21 @@ export const tutorialFeature: Feature = {
     let card: HTMLDivElement | null = null;
     let lesson = -1;
     let prog: Progress = { walked: 0, turned: 0, time: {} };
-    let last: { x: number; z: number; alpha: number } | null = null;
+    let last: { x: number; z: number; alpha: number; beta: number } | null = null;
+    /** Seconds left of the green "Nice!" between two lessons (nothing counts meanwhile). */
+    let cheer = 0;
+    let bar: HTMLElement | null = null;
+
+    // The card's keys light up while held.
+    const light = (e: KeyboardEvent, on: boolean) => {
+      card?.querySelectorAll<HTMLElement>(`kbd[data-code="${e.code}"]`).forEach((k) => k.classList.toggle('down', on));
+    };
+    addEventListener('keydown', (e) => {
+      light(e, true);
+      if (e.code === 'KeyX') prog.heavyKey = true;
+    });
+    addEventListener('keyup', (e) => light(e, false));
+    addEventListener('blur', () => card?.querySelectorAll('kbd.down').forEach((k) => k.classList.remove('down')));
 
     const finish = (skipped: boolean) => {
       if (!card) return;
@@ -116,6 +136,7 @@ export const tutorialFeature: Feature = {
           <span class="tut-step">Controls ${lesson + 1}/${LESSONS.length}</span>
           <b>${l.title}</b>
           <small>${touch ? l.touch : l.keys}</small>
+          <span class="tut-bar"><i></i></span>
           <span class="tut-dots">${dots}</span>
         </div>
         <button type="button" class="tut-skip">Skip</button>`;
@@ -123,7 +144,8 @@ export const tutorialFeature: Feature = {
         (e.currentTarget as HTMLElement).blur();
         finish(true);
       });
-      card.classList.remove('pop');
+      bar = card.querySelector<HTMLElement>('.tut-bar i');
+      card.classList.remove('pop', 'done');
       void card.offsetWidth; // restart the little pop animation
       card.classList.add('pop');
     };
@@ -133,6 +155,7 @@ export const tutorialFeature: Feature = {
       card.className = 'tutorial';
       document.body.appendChild(card);
       lesson = 0;
+      cheer = 0;
       prog = { walked: 0, turned: 0, time: {} };
       last = null;
       show();
@@ -146,22 +169,36 @@ export const tutorialFeature: Feature = {
         if (wait <= 0) start();
       }
       if (lesson < 0 || ctx.state.get('mode') !== 'play') return;
+      if (cheer > 0) {
+        cheer -= dt;
+        if (cheer > 0) return;
+        lesson++;
+        prog = { walked: 0, turned: 0, time: {} };
+        if (lesson >= LESSONS.length) return finish(false);
+        last = null;
+        show();
+        return;
+      }
       const p = ctx.actor.get()?.position();
       if (!p) return;
-      const alpha = ctx.camera.camera.alpha;
+      const { alpha, beta } = ctx.camera.camera;
       if (last) {
         prog.walked += Math.min(1, Math.hypot(p.x - last.x, p.z - last.z));
-        prog.turned += Math.abs(alpha - last.alpha);
+        prog.turned += Math.abs(alpha - last.alpha) + Math.abs(beta - last.beta) * 2; // tilting counts too
       }
-      last = { x: p.x, z: p.z, alpha };
+      last = { x: p.x, z: p.z, alpha, beta };
       const st = ctx.state.get('playerState') ?? 'idle';
       prog.time[st] = (prog.time[st] ?? 0) + dt;
-      if (!LESSONS[lesson]!.done(prog)) return;
-      lesson++;
-      prog = { walked: 0, turned: 0, time: {} };
-      if (lesson >= LESSONS.length) return finish(false);
+      const f = Math.min(1, LESSONS[lesson]!.progress(prog));
+      if (bar) bar.style.transform = `scaleX(${f})`;
+      if (f < 1 || !card) return;
+      // Done: a green "Nice!" for a moment, then the next lesson.
+      cheer = 1;
       ctx.sfx.play(...SOUNDS.step);
-      show();
+      card.classList.add('done');
+      card.querySelector('.tut-icon')!.textContent = '✓';
+      card.querySelector('.tut-body b')!.textContent = 'Nice!';
+      card.querySelector('.tut-dots i.now')?.classList.replace('now', 'on');
     });
 
     ctx.hud.setting({

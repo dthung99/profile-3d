@@ -26,7 +26,7 @@ export const feedbackFeature: Feature = {
         id: 'feedback',
         icon: '💌',
         title: 'Contact / rate the town',
-        order: 90,
+        order: 95,
         onClick: () => open(),
       })
       .classList.add('hud-btn-mail');

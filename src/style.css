@@ -2144,6 +2144,56 @@ body.touch .tutorial {
   top: 12px;
   bottom: auto;
 }
+/* Live feedback: held keys light up, a bar fills, and a finished step flashes green. */
+.tut-body kbd {
+  transition:
+    background 0.08s,
+    transform 0.08s,
+    box-shadow 0.08s;
+}
+.tut-body kbd.down {
+  background: var(--gold);
+  box-shadow: 0 0 0 var(--ink);
+  transform: translateY(2px);
+}
+.tut-bar {
+  height: 8px;
+  margin-top: 6px;
+  overflow: hidden;
+  background: #e3e1d8;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+.tut-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.15s linear;
+}
+.tutorial {
+  transition:
+    opacity 0.3s,
+    transform 0.3s,
+    background 0.2s,
+    border-color 0.2s;
+}
+.tutorial.done {
+  background: #e6f6e6;
+  animation: tut-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.tutorial.done .tut-icon {
+  color: #fff;
+  font-weight: 900;
+  background: #52b752;
+}
+.tutorial.done .tut-body b {
+  color: #2f8f2f;
+}
+.tutorial.done .tut-bar i {
+  background: #52b752;
+}
 
 /* ---- Achievements (🏆 panel and unlock toast) ---- */
 .hud-btn[data-count]::after {
