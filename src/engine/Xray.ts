@@ -7,12 +7,30 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { Node } from '@babylonjs/core/node';
 import type { Scene } from '@babylonjs/core/scene';
 
 /** How the see-through hole looks: its size around the player (m, wide enough to see a fight) and how much of the scenery stays. */
 const HOLE = { radius: 3.5, keep: 0.2 };
 /** Materials that always stay solid: enemies, their shots, pickups, effects, gear and shadows. */
 const SOLID = /^(blob-shadow|coin|creature|loot|npc|chest|debris|fx|gear|glow|shield)/;
+
+/**
+ * Characters are skinned; their rigid parts (helmets, hats, held things) hang off the same model.
+ * Walks up to the model's root and checks it once for a skinned mesh (cached per root).
+ */
+const characterRoots = new WeakMap<object, boolean>();
+function partOfCharacter(mesh: AbstractMesh): boolean {
+  if (mesh.skeleton) return true;
+  let root: Node = mesh;
+  while (root.parent) root = root.parent;
+  let known = characterRoots.get(root);
+  if (known === undefined) {
+    known = root.getChildMeshes(false).some((m) => !!m.skeleton);
+    characterRoots.set(root, known);
+  }
+  return known;
+}
 
 /** Where the hole is this frame (pixels from the bottom-left, like gl_FragCoord). */
 const state = { x: 0, y: 0, radius: 0, cam: new Vector3(), dist: 0, feet: 0 };
@@ -29,7 +47,7 @@ class XrayPlugin extends MaterialPluginBase {
   }
 
   override prepareDefines(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh): void {
-    defines['XRAY_CUT'] = !mesh.skeleton; // characters (player, people) are skinned
+    defines['XRAY_CUT'] = !partOfCharacter(mesh);
   }
 
   override getClassName(): string {
