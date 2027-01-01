@@ -29,7 +29,7 @@ const KEY = 'wallet';
 export class Wallet {
   private data: WalletData;
   private readonly save: Save;
-  private readonly listeners: (() => void)[] = [];
+  private readonly listeners: ((coinsOnly: boolean) => void)[] = [];
 
   constructor(save: Save) {
     this.save = save;
@@ -58,7 +58,8 @@ export class Wallet {
     }
   }
 
-  onChange(fn: () => void): void {
+  /** `coinsOnly`: just the coin count moved (no gear change), so listeners can skip heavy work. */
+  onChange(fn: (coinsOnly: boolean) => void): void {
     this.listeners.push(fn);
   }
 
@@ -91,10 +92,18 @@ export class Wallet {
     return this.data.equipped[item.slot] === item.id;
   }
 
+  /** Coins come in bursts (a magnet pulls in twenty at once): save at most every half second. */
   addCoins(n: number): void {
     this.data.coins += n;
-    this.changed();
+    for (const fn of this.listeners) fn(true);
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = 0;
+      this.save.set(KEY, this.data);
+    }, 500);
   }
+
+  private saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
   /** Badges won (not from a logo): `count` of a family, once per reward id. */
   /** Reward badges (a guardian win): one family badge per entry, not tied to a logo. */
@@ -205,6 +214,6 @@ export class Wallet {
 
   private changed(): void {
     this.save.set(KEY, this.data);
-    for (const fn of this.listeners) fn();
+    for (const fn of this.listeners) fn(false);
   }
 }

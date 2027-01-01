@@ -177,6 +177,10 @@ export class Loot {
         c.z += (dz / d) * speed * dt;
       } else {
         c.homing = false;
+      }
+      // Lying still: no physics, no floor ray (dozens of resting coins cost a ray each per frame).
+      const resting = !target && c.vy === 0 && Math.abs(c.vx) + Math.abs(c.vz) < 0.05;
+      if (!target && !resting) {
         c.vy -= GRAVITY * dt;
         c.x += c.vx * dt;
         c.y += c.vy * dt;

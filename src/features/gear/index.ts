@@ -114,9 +114,20 @@ export const gearFeature: Feature = {
         ctx.bus.emit('gear.bought');
       }
     });
-    wallet.onChange(() => {
+    // A coin only changes the counter: re-dressing the character per coin froze magnet pickups.
+    let coinsDirty = false;
+    wallet.onChange((coinsOnly) => {
+      if (coinsOnly) {
+        coinsDirty = true; // drawn once per frame below
+        return;
+      }
       renderCoins();
       apply();
+    });
+    ctx.onFrame(() => {
+      if (!coinsDirty) return;
+      coinsDirty = false;
+      renderCoins();
     });
     renderCoins();
     ctx.hud.button({ id: 'bag', icon: '🎒', title: 'Bag', key: 'KeyI', order: 5, onClick: () => shop.open('bag') });
